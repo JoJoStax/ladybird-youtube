@@ -138,6 +138,13 @@ rm -rf "$JNI_DIR"
 mkdir -p "$JNI_DIR" "$ASSETS_DIR" "$PLUGINS_ASSET_DIR"
 unzip -q -o -j "$SRC_APK" 'lib/arm64-v8a/*' -d "$JNI_DIR"
 unzip -q -o -j "$SRC_APK" 'assets/ladybird-assets.zip' -d "$ASSETS_DIR"
+if unzip -l "$ASSETS_DIR/ladybird-assets.zip" | grep -F 'ladybird/pdfjs/' >/dev/null; then
+  BEFORE_ASSETS=$(stat -c '%s' "$ASSETS_DIR/ladybird-assets.zip")
+  zip -q -d "$ASSETS_DIR/ladybird-assets.zip" 'ladybird/pdfjs/*' >/dev/null || true
+  AFTER_ASSETS=$(stat -c '%s' "$ASSETS_DIR/ladybird-assets.zip")
+  SAVED_ASSETS_KB=$(( (BEFORE_ASSETS - AFTER_ASSETS) / 1024 ))
+  echo "==> Stripped unused ladybird/pdfjs/ viewer (${SAVED_ASSETS_KB} KB saved in assets zip)"
+fi
 
 echo "==> Checking DT_NEEDED references before stripping unused helpers..."
 BEFORE_BYTES=$(du -sb "$JNI_DIR" | awk '{print $1}')
