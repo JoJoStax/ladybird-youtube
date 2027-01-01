@@ -6,6 +6,7 @@ pub mod config;
 pub mod ffi;
 pub mod guard;
 pub mod isolation;
+pub mod plugins;
 
 #[cfg(test)]
 mod tests {
@@ -24,6 +25,7 @@ mod tests {
     };
     use crate::guard::UrlGuard;
     use crate::isolation::{format_desktop_entry, IsolationPaths, RuntimeSharingMode};
+    use crate::plugins::{check_manifest_compat, emit_dnr_csp_rules};
 
     fn apps_dir() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("apps")
@@ -247,6 +249,44 @@ runtime_mode = "fifty_chromes"
 "#;
         let err = AppConfig::parse(bad_mode).expect_err("unknown runtime_mode must fail");
         assert!(err.message.contains("runtime_mode"));
+    }
+
+    #[test]
+    fn plugins_dnr_and_manifest_compat_checks() {
+        let discord = load_app(apps_dir(), "discord").unwrap().config;
+        assert!(discord.plugins.allow_unsigned);
+        assert!(discord.plugins.strip_csp);
+        assert!(discord.plugins.main_world_injection);
+        assert_eq!(discord.plugins.external_extensions, vec!["vencord"]);
+
+        let dnr = emit_dnr_csp_rules(&discord);
+        assert!(dnr.contains("\"type\": \"modifyHeaders\""));
+        assert!(dnr.contains("\"content-security-policy\""));
+        assert!(dnr.contains("\"content-security-policy-report-only\""));
+        assert!(dnr.contains("\"resourceTypes\": [\"main_frame\", \"sub_frame\"]"));
+        assert!(dnr.contains("\"urlFilter\": \"||discord.com^\""));
+        assert!(dnr.contains("\"urlFilter\": \"||raw.githubusercontent.com^\""));
+        assert!(dnr.contains("\"value\": \"text/css\""));
+
+        let yt = load_app(apps_dir(), "youtube").unwrap().config;
+        assert!(yt.plugins.allow_unsigned);
+        assert!(!yt.plugins.strip_csp);
+        assert_eq!(emit_dnr_csp_rules(&yt), "[]\n");
+
+        let bad_manifest = r#"{"manifest_version":3,"background":{"service_worker":"service-worker.js"},"content_scripts":[{"world":"MAIN"}]}"#;
+        let report = check_manifest_compat(bad_manifest);
+        assert!(report.has_service_worker_only);
+        assert!(report.uses_main_world);
+        assert!(!report.has_gecko_id);
+        assert!(!report.is_ladybird_ready());
+
+        let adapted = r#"{"manifest_version":3,"browser_specific_settings":{"gecko":{"id":"vencord-ladybird@vendicated.dev"}},"background":{"scripts":["service-worker.js"]},"declarative_net_request":{},"content_scripts":[{"world":"MAIN"}]}"#;
+        let ok_report = check_manifest_compat(adapted);
+        assert!(!ok_report.has_service_worker_only);
+        assert!(ok_report.uses_main_world);
+        assert!(ok_report.uses_declarative_net_request);
+        assert!(ok_report.has_gecko_id);
+        assert!(ok_report.is_ladybird_ready());
     }
 
     #[test]

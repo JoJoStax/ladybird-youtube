@@ -10,6 +10,8 @@ Instead of bundling 50 copies of Chromium and Node, every app shares **one** Lad
 UI/WebApps/
 ├── Cargo.toml
 ├── README.md
+├── docs/
+│   └── ENGINE_COMPATIBILITY.md # Verified Ladybird Rust WebExtension findings
 ├── apps/
 │   ├── youtube/
 │   │   └── app.toml
@@ -22,6 +24,7 @@ UI/WebApps/
     ├── guard.rs     # Pure-Rust URL allowlist guard (matches YouTubeGuard.kt)
     ├── battery.rs   # Battery policy model & Ladybird recommendations
     ├── isolation.rs # Shared-engine, isolated-app model & .desktop launcher generator
+    ├── plugins.rs   # [plugins] policy, DNR CSP-stripping generator & MV3 compat checker
     ├── builder.rs   # Multi-app discovery, filter/script generation, target matrix
     └── ffi.rs       # Minimal null-checked C-ABI surface for Android JNI / desktop shells
 ```
@@ -43,9 +46,11 @@ Each app declares an `[isolation]` section in `app.toml`:
 cd UI/WebApps
 cargo run -- list
 cargo run -- validate youtube
+cargo run -- validate discord
+cargo run -- emit-dnr discord
 cargo run -- isolation youtube
 cargo run -- isolation discord
-cargo run -- desktop-entry youtube
+cargo run -- desktop-entry discord
 cargo run -- emit-filters youtube
 cargo run -- targets discord
 cargo run -- check-url youtube https://m.youtube.com/watch?v=123
@@ -53,7 +58,7 @@ cargo run -- check-url youtube https://m.youtube.com/watch?v=123
 
 ## Adding a New App
 
-1. Create `UI/WebApps/apps/<name>/app.toml` with `[app]`, `[features]`, `[battery]`, `[isolation]`, `[filters]`, and `[targets]`.
+1. Create `UI/WebApps/apps/<name>/app.toml` with `[app]`, `[features]`, `[battery]`, `[isolation]`, `[plugins]`, `[filters]`, and `[targets]`.
 2. Run `cargo run -- validate <name>` and `cargo test`.
 
 ## Running Tests

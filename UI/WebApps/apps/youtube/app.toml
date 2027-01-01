@@ -50,6 +50,12 @@ single_instance = true
 share_engine_assets = true
 app_id_override = "org.serenityos.ladybird.youtube"
 
+[plugins]
+allow_unsigned = true
+strip_csp = false
+main_world_injection = false
+external_extensions = []
+
 [filters]
 enabled = true
 rules = [

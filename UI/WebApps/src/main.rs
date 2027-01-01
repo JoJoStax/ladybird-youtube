@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use ladybird_webapps::builder::{discover_apps, emit_filters, format_target_matrix, load_app};
 use ladybird_webapps::guard::UrlGuard;
 use ladybird_webapps::isolation::{format_desktop_entry, IsolationPaths};
+use ladybird_webapps::plugins::emit_dnr_csp_rules;
 
 fn apps_dir() -> PathBuf {
     if let Ok(custom) = env::var("LB_WEBAPPS_DIR") {
@@ -25,6 +26,7 @@ fn print_usage() {
     eprintln!("  list                     List discovered web apps");
     eprintln!("  validate <app>           Validate apps/<app>/app.toml");
     eprintln!("  emit-filters <app>       Print content filter rules for <app>");
+    eprintln!("  emit-dnr <app>           Print Ladybird DNR CSP-stripping JSON rules for <app>");
     eprintln!("  targets <app>            Print build target matrix for <app>");
     eprintln!("  isolation <app>          Print shared-runtime isolation layout for <app>");
     eprintln!("  desktop-entry <app>      Print Linux .desktop launcher for <app>");
@@ -86,6 +88,23 @@ fn main() -> ExitCode {
             match load_app(&dir, app_name) {
                 Ok(app) => {
                     print!("{}", emit_filters(&app.config));
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {}", err);
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "emit-dnr" => {
+            let Some(app_name) = args.get(1) else {
+                eprintln!("error: missing <app> argument");
+                print_usage();
+                return ExitCode::FAILURE;
+            };
+            match load_app(&dir, app_name) {
+                Ok(app) => {
+                    print!("{}", emit_dnr_csp_rules(&app.config));
                     ExitCode::SUCCESS
                 }
                 Err(err) => {

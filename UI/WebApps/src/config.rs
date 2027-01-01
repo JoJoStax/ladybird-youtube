@@ -11,6 +11,7 @@ use std::path::Path;
 
 use crate::battery::BatteryPolicy;
 use crate::isolation::{IsolationPolicy, RuntimeSharingMode};
+use crate::plugins::PluginsPolicy;
 
 /// Parsed value in the supported TOML subset.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +63,7 @@ pub struct AppConfig {
     pub features: FeaturesSection,
     pub battery: BatteryPolicy,
     pub isolation: IsolationPolicy,
+    pub plugins: PluginsPolicy,
     pub filters: FiltersSection,
     pub targets: TargetsSection,
 }
@@ -142,6 +144,7 @@ const ALLOWED_SECTIONS: &[&str] = &[
     "features",
     "battery",
     "isolation",
+    "plugins",
     "filters",
     "targets",
 ];
@@ -245,6 +248,17 @@ impl AppConfig {
             isolation.app_id_override = optional_string(map, "isolation", "app_id_override")?;
         }
 
+        let mut plugins = PluginsPolicy::default();
+        if let Some(map) = doc.get("plugins") {
+            plugins.allow_unsigned =
+                optional_bool(map, "plugins", "allow_unsigned")?.unwrap_or(false);
+            plugins.strip_csp = optional_bool(map, "plugins", "strip_csp")?.unwrap_or(false);
+            plugins.main_world_injection =
+                optional_bool(map, "plugins", "main_world_injection")?.unwrap_or(false);
+            plugins.external_extensions =
+                optional_string_array(map, "plugins", "external_extensions")?.unwrap_or_default();
+        }
+
         let mut filters = FiltersSection::default();
         if let Some(map) = doc.get("filters") {
             filters.enabled = optional_bool(map, "filters", "enabled")?.unwrap_or(false);
@@ -263,6 +277,7 @@ impl AppConfig {
             features,
             battery,
             isolation,
+            plugins,
             filters,
             targets,
         };
@@ -312,6 +327,14 @@ impl AppConfig {
             return Err(ConfigError::new(
                 "isolation.separate_cookies requires isolation.separate_profile = true",
             ));
+        }
+        for ext in &self.plugins.external_extensions {
+            if !is_valid_ident(ext) {
+                return Err(ConfigError::new(format!(
+                    "plugins.external_extensions entry '{}' must be a valid identifier",
+                    ext
+                )));
+            }
         }
         Ok(())
     }
