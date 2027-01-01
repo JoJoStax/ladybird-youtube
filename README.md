@@ -1,47 +1,45 @@
-# Ladybird YouTube (Android, arm64-v8a)
+# LadyBird-webApp
 
-Lightweight, YouTube-only adblocking Android build of the independent [Ladybird](https://ladybird.org) browser engine, customized from [`kleops9/ladybird-android`](https://github.com/kleops9/ladybird-android) (Vedalia `0.4.5.1`).
+A **lighter, shared-runtime alternative to Electron** built on the independent [Ladybird](https://ladybird.org) browser engine and a zero-dependency Rust core.
 
-## Download
+Instead of shipping 50 copies of Chromium and Node across your apps, **LadyBird-webApp** runs **one shared Ladybird runtime** while keeping every web app **strictly isolated** with its own OS app identity, storage profile, cookies, cache, permissions, URL allowlist, and single-instance window lock.
 
-- **Direct APK download:** [Ladybird-YouTube-arm64-v8a.apk](https://github.com/JoJoStax/ladybird-youtube/raw/main/Ladybird-YouTube-arm64-v8a.apk) (~89.6 MB, `arm64-v8a`, Android 11+)
+## Branch Layout
 
-## Install Notes
+| Branch | Purpose |
+| --- | --- |
+| **`main`** | **Core platform** — `UI/WebApps/` Rust core (`ladybird_webapps`), isolation model, battery policy, `lb-webapp-builder` CLI, app configs (`apps/youtube`, `apps/discord`), and converter tooling (`tools/`). |
+| **`youtube`** | **YouTube app branch** — compiled Android APK (`Ladybird-YouTube-v0.4.5.1-yt1-arm64-v8a.apk`) and YouTube-specific release docs. |
 
-1. Download `Ladybird-YouTube-arm64-v8a.apk` on a 64-bit ARM (`arm64-v8a`) Android 11+ device.
-2. Open the APK file to install it (Android will prompt once to allow "Install unknown apps" for your browser or file manager).
-3. Installs alongside other browsers under package ID `org.serenityos.ladybird.youtube.debug`.
+Future apps (such as `discord`) plug in cleanly via a new `UI/WebApps/apps/<name>/app.toml` on `main` plus an optional dedicated branch for compiled app binaries.
 
-## Features
+## Per-App Isolation (Without 50 Instances of Chrome)
 
-All toggles live in the **Settings** dialog (accessible via the floating pill or native bottom bar) and persist across restarts:
+Every `app.toml` defines an `[isolation]` section:
 
-- **YouTube-only shell:** Launches directly into `https://m.youtube.com` with no address bar, tab switcher, or new tab page. Non-YouTube links open externally.
-- **Native + cosmetic adblock:** Enables Ladybird's built-in content blocker with YouTube ad filter rules plus a bundled MV3 WebExtension (`document_start`) to hide mobile ad renderers, click skip buttons, and fast-forward unskippable video ads.
-- **Background / screen-off playback:** Overrides Page Visibility API signals paired with Ladybird's foreground `MediaPlaybackService`.
-- **Picture-in-Picture (PiP):** Enters PiP when leaving the app during video playback.
-- **SponsorBlock:** Auto-skips `sponsor`, `selfpromo`, `interaction`, `intro`, and `outro` segments via `sponsor.ajay.app`.
-- **Return YouTube Dislike:** Shows dislike counts via `returnyoutubedislikeapi.com`.
-- **Hide Shorts:** Hides Shorts shelves, pivot tab, and feed items via CSS.
-- **Replace YouTube nav bar with native controls (toggle, default off):** Hides YouTube's mobile header and bottom pivot bar and replaces them with a full-width native Android bottom bar (**Back**, **Home**, **Search** dialog, **Subscriptions**, **Library**, **Reload**, **Settings**).
+- **`runtime_mode`:**
+  - `shared_engine_daemon` *(default)* — one shared Ladybird engine daemon (`engine.sock`) serves lightweight isolated app windows.
+  - `shared_host_process` — lowest RAM: app windows share one host process with strict storage partitioning.
+  - `dedicated_process` — strongest OS process boundary per app while still sharing read-only engine binaries and assets on disk.
+- **Per-app boundaries:** separate reverse-DNS identity (`org.ladybird.webapp.<id>` or `app_id_override`), separate `profile/` (cookies, localStorage, IndexedDB, permissions), separate `cache/`, single-instance lock file (`<id>.lock`), and strict `UrlGuard`.
+- **Shared read-only pool:** single `runtime/` directory for engine libs, ICU data, CA certs, fonts, and shader caches.
 
-## Reusable Converter Tool (`tools/convert-vedalia.sh`)
+## Quickstart (`UI/WebApps`)
 
-To rebase onto future `kleops9/ladybird-android` releases and bundle updatable `.js` plugins without editing Kotlin:
-
-```bash
-./tools/convert-vedalia.sh \
-  --tag v0.4.5.1 \
-  --plugins-dir ./my-plugins \
-  --out ./Ladybird-YouTube-arm64-v8a.apk
+```sh
+cd UI/WebApps
+cargo test
+cargo run -- list
+cargo run -- validate youtube
+cargo run -- isolation youtube
+cargo run -- isolation discord
+cargo run -- desktop-entry discord
+cargo run -- emit-filters youtube
+cargo run -- targets youtube
+cargo run -- check-url youtube https://m.youtube.com/watch?v=123
 ```
 
-Options:
-- `--tag <tag>`: Download a release APK from `kleops9/ladybird-android`.
-- `--apk <path>`: Convert a local Vedalia `arm64-v8a` APK.
-- `--plugins-dir <dir>`: Copy `*.js` plugin files into `UI/Android/src/main/assets/youtube-plugins/` (automatically appended to `content.js` inside `try { ... } catch (_) {}`).
-- `--out <path>`: Destination APK path.
+## Repo Contents (`main`)
 
-The converter automatically runs a `readelf -d` `DT_NEEDED` check before stripping unreferenced helper binaries (`libladybird-webrtc.so`, `libladybird-camera.so`, `libladybird-screen.so` — saving **8.63 MB** uncompressed while keeping `liblagom-camera.so`, which is linked by `liblagom-web.so`, `liblagom-webview.so`, and `libladybird-render.so`).
-
-> **Note:** Like upstream Ladybird and Vedalia, this is alpha software and has not yet been tested end-to-end on a physical Android device.
+- `UI/WebApps/` — standalone zero-dependency Rust crate (`edition = "2021"`, `rlib`/`staticlib`/`cdylib`) + `lb-webapp-builder` CLI and C-ABI FFI (`src/ffi.rs`).
+- `tools/convert-vedalia.sh` — reusable Android release converter that reads `UI/Android/version.properties`, strips unreferenced helper `.so` files (after `readelf -d` verification), verifies signatures, and prints `aapt2` metadata.

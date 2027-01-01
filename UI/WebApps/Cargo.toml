@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "ladybird_webapps"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-2-Clause"
+description = "Zero-dependency multi-app configuration, URL guard, battery policy, and builder crate for Ladybird web apps."
+
+[lib]
+name = "ladybird_webapps"
+path = "src/lib.rs"
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "lb-webapp-builder"
+path = "src/main.rs"

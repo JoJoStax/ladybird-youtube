@@ -1,0 +1,70 @@
+# Ladybird YouTube Web App configuration.
+# Defaults match the existing YouTubeGuard.kt and Android shell behavior.
+
+[app]
+id = "youtube"
+name = "YouTube"
+home_url = "https://m.youtube.com"
+user_agent_profile = "mobile"
+allowed_hosts = [
+    "youtube.com",
+    "youtu.be",
+    "accounts.google.com",
+    "myaccount.google.com",
+    "googlevideo.com",
+    "ytimg.com",
+    "ggpht.com",
+    "gstatic.com",
+    "googleapis.com",
+]
+exact_only_hosts = [
+    "youtu.be",
+    "accounts.google.com",
+    "myaccount.google.com",
+]
+
+[features]
+adblock = true
+background_play = true
+pip = true
+hide_shorts = true
+pc_mobile_adapter = true
+sponsor_block = false
+return_dislike = false
+webrtc = false
+strip_unused_helpers = ["webrtc", "camera", "screen"]
+
+[battery]
+idle_pause_timers = true
+block_autoplay_previews = true
+background_audio_only = true
+max_poll_interval_ms = 5000
+disable_background_script_when_idle = true
+
+[isolation]
+runtime_mode = "shared_engine_daemon"
+separate_profile = true
+separate_cookies = true
+separate_cache = true
+single_instance = true
+share_engine_assets = true
+app_id_override = "org.serenityos.ladybird.youtube"
+
+[filters]
+enabled = true
+rules = [
+    "||doubleclick.net^",
+    "||googlesyndication.com^",
+    "||googleadservices.com^",
+    "||youtube.com/pagead/",
+    "||youtube.com/api/stats/ads",
+]
+
+[targets]
+enabled = [
+    "android-arm64",
+    "linux-x64",
+    "linux-arm64",
+    "macos-arm64",
+    "windows-x64",
+]
