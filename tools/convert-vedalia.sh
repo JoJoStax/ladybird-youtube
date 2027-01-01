@@ -12,10 +12,18 @@ JNI_DIR="$ANDROID_DIR/build/prebuilt-jni/arm64-v8a"
 ASSETS_DIR="$ANDROID_DIR/src/main/assets"
 PLUGINS_ASSET_DIR="$ASSETS_DIR/youtube-plugins"
 
+APP_VERSION="$(grep -E '^version=' "$ANDROID_DIR/version.properties" | head -n 1 | cut -d= -f2- | tr -d '[:space:]')"
+APP_BUILD="$(grep -E '^appBuild=' "$ANDROID_DIR/version.properties" | head -n 1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+if [[ -n "$APP_BUILD" && "$APP_BUILD" =~ ^[0-9]+$ && "$APP_BUILD" -gt 0 ]]; then
+  VERSION_NAME="${APP_VERSION}-yt${APP_BUILD}"
+else
+  VERSION_NAME="$APP_VERSION"
+fi
+
 TAG="v0.4.5.1"
 LOCAL_APK=""
 PLUGINS_DIR=""
-OUT_APK="$REPO_ROOT/Ladybird-YouTube-arm64-v8a.apk"
+OUT_APK="$REPO_ROOT/Ladybird-YouTube-v${VERSION_NAME}-arm64-v8a.apk"
 STRIP_CANDIDATES=(
   "libladybird-webrtc.so"
   "libladybird-camera.so"
@@ -117,6 +125,11 @@ APKSIGNER="${ANDROID_HOME:-/opt/android-sdk}/build-tools/35.0.0/apksigner"
 if [[ -x "$APKSIGNER" ]]; then
   "$APKSIGNER" verify "$OUT_APK"
   echo "==> Signature verified OK"
+fi
+
+AAPT2="${ANDROID_HOME:-/opt/android-sdk}/build-tools/35.0.0/aapt2"
+if [[ -x "$AAPT2" ]]; then
+  "$AAPT2" dump badging "$OUT_APK" | grep '^package:' || true
 fi
 
 echo "==> Done: $OUT_APK ($(du -h "$OUT_APK" | awk '{print $1}'))"
