@@ -1,4 +1,4 @@
-//! Pure-Rust URL allowlist guard matching the semantics of `YouTubeGuard.kt`.
+//! Pure-Rust URL allowlist guard for Ladybird web apps.
 //!
 //! Allows:
 //! - `about:blank` (after trimming whitespace)
@@ -6,8 +6,8 @@
 //!   or as a dot-bounded subdomain (unless listed in `exact_only_hosts`).
 //!
 //! Blocks everything else, including `javascript:`, `file:`, `data:`, `intent:`,
-//! malformed URLs, empty hosts, and suffix spoofs like `youtube.com.evil.com` or
-//! `notyoutube.com`.
+//! malformed URLs, empty hosts, and suffix spoofs like `example.com.evil.com` or
+//! `notexample.com`.
 
 use std::collections::BTreeSet;
 

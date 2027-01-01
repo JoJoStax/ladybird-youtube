@@ -27,11 +27,8 @@ exact_only_hosts = [
 adblock = true
 background_play = true
 pip = true
-hide_shorts = true
-pc_mobile_adapter = true
-sponsor_block = false
-return_dislike = false
 webrtc = false
+extra_flags = ["hide_shorts", "pc_mobile_adapter"]
 strip_unused_helpers = ["webrtc", "camera", "screen"]
 
 [battery]

@@ -41,11 +41,11 @@ mod tests {
         assert!(cfg.features.adblock);
         assert!(cfg.features.background_play);
         assert!(cfg.features.pip);
-        assert!(cfg.features.hide_shorts);
-        assert!(cfg.features.pc_mobile_adapter);
-        assert!(!cfg.features.sponsor_block);
-        assert!(!cfg.features.return_dislike);
         assert!(!cfg.features.webrtc);
+        assert_eq!(
+            cfg.features.extra_flags,
+            vec!["hide_shorts", "pc_mobile_adapter"]
+        );
         assert_eq!(
             cfg.features.strip_unused_helpers,
             vec!["webrtc", "camera", "screen"]
@@ -61,6 +61,7 @@ mod tests {
         assert_eq!(cfg.app.id, "discord");
         assert_eq!(cfg.app.home_url, "https://discord.com/app");
         assert!(cfg.features.webrtc);
+        assert_eq!(cfg.features.extra_flags, vec!["vencord"]);
         assert!(cfg.features.strip_unused_helpers.is_empty());
         assert!(!cfg.battery.background_audio_only);
         assert_eq!(cfg.battery.max_poll_interval_ms, 10000);
@@ -166,8 +167,13 @@ foo = "bar"
 
         let script = generate_content_script_skeleton(&yt.config);
         assert!(script.contains("const APP_ID = \"youtube\";"));
+        assert!(script.contains("const EXTRA_FLAGS = [\"hide_shorts\", \"pc_mobile_adapter\"];"));
         assert!(script.contains("const WEBRTC = false;"));
         assert!(script.contains("const IDLE_PAUSE_TIMERS = true;"));
+
+        let discord = apps.iter().find(|a| a.name == "discord").unwrap();
+        let discord_script = generate_content_script_skeleton(&discord.config);
+        assert!(discord_script.contains("const EXTRA_FLAGS = [\"vencord\"];"));
 
         let matrix = build_target_matrix(&yt.config);
         assert_eq!(matrix.len(), ALL_TARGETS.len());

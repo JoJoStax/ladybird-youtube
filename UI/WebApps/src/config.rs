@@ -86,11 +86,8 @@ pub struct FeaturesSection {
     pub adblock: bool,
     pub background_play: bool,
     pub pip: bool,
-    pub hide_shorts: bool,
-    pub pc_mobile_adapter: bool,
-    pub sponsor_block: bool,
-    pub return_dislike: bool,
     pub webrtc: bool,
+    pub extra_flags: Vec<String>,
     pub strip_unused_helpers: Vec<String>,
 }
 
@@ -100,11 +97,8 @@ impl Default for FeaturesSection {
             adblock: false,
             background_play: false,
             pip: false,
-            hide_shorts: false,
-            pc_mobile_adapter: false,
-            sponsor_block: false,
-            return_dislike: false,
             webrtc: false,
+            extra_flags: Vec::new(),
             strip_unused_helpers: Vec::new(),
         }
     }
@@ -192,14 +186,9 @@ impl AppConfig {
             features.background_play =
                 optional_bool(map, "features", "background_play")?.unwrap_or(false);
             features.pip = optional_bool(map, "features", "pip")?.unwrap_or(false);
-            features.hide_shorts = optional_bool(map, "features", "hide_shorts")?.unwrap_or(false);
-            features.pc_mobile_adapter =
-                optional_bool(map, "features", "pc_mobile_adapter")?.unwrap_or(false);
-            features.sponsor_block =
-                optional_bool(map, "features", "sponsor_block")?.unwrap_or(false);
-            features.return_dislike =
-                optional_bool(map, "features", "return_dislike")?.unwrap_or(false);
             features.webrtc = optional_bool(map, "features", "webrtc")?.unwrap_or(false);
+            features.extra_flags =
+                optional_string_array(map, "features", "extra_flags")?.unwrap_or_default();
             features.strip_unused_helpers =
                 optional_string_array(map, "features", "strip_unused_helpers")?.unwrap_or_default();
         }

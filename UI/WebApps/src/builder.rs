@@ -140,14 +140,14 @@ pub fn generate_content_script_skeleton(config: &AppConfig) -> String {
         config.features.background_play
     ));
     out.push_str(&format!("  const PIP = {};\n", config.features.pip));
-    out.push_str(&format!(
-        "  const HIDE_SHORTS = {};\n",
-        config.features.hide_shorts
-    ));
-    out.push_str(&format!(
-        "  const PC_MOBILE_ADAPTER = {};\n",
-        config.features.pc_mobile_adapter
-    ));
+    let extra_flags_js = config
+        .features
+        .extra_flags
+        .iter()
+        .map(|f| format!("{:?}", f))
+        .collect::<Vec<_>>()
+        .join(", ");
+    out.push_str(&format!("  const EXTRA_FLAGS = [{}];\n", extra_flags_js));
     out.push_str(&format!("  const WEBRTC = {};\n", config.features.webrtc));
     out.push_str(&format!(
         "  const IDLE_PAUSE_TIMERS = {};\n",
