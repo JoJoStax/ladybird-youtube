@@ -56,14 +56,14 @@ fi
 echo "==> Extracting extension archive..."
 unzip -q "$SRC_ZIP" -d "$WORK_DIR"
 
-echo "==> Injecting Discord dc9 native-style mobile adapter (no bottom nav bar, top-left back + swipe, env-dependent user bar)..."
+echo "==> Injecting Discord dc10 adapter (reused dynamic top bar, always-visible user bar, full swipes, Friends fix)..."
 cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
 (() => {
   if (window.__lbDiscordMobileAdapterLoaded) return;
   window.__lbDiscordMobileAdapterLoaded = true;
 
   const STYLE_ID = "lb-dc-mobile-style";
-  const BACK_BTN_ID = "lb-dc-back-btn";
+  const TOP_BAR_ID = "lb-dc-top-bar";
   const BAR_ID = "lb-dc-recovery-bar";
   const MOBILE_CLASS = "lb-dc-mobile";
   const READY_CLASS = "lb-dc-ready";
@@ -74,13 +74,14 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   const RETRY_KEY = "lb_dc_auto_reload_count";
   const MAX_AUTO_RELOADS = 2;
 
-  // Always start on the left side (Servers + Channels/DMs)
   let currentView = "nav"; // "nav" | "chat" | "settings-nav" | "settings-content"
   let lastMainView = "nav";
   let lastPathname = location.pathname;
   let lastPanelsEl = null;
   let panelsObserver = null;
   let lastPanelsHeight = -1;
+  let activeSettingsTitle = "Settings";
+  let showMembersInChat = false;
 
   const logs = (window.__lbDiscordLogs = window.__lbDiscordLogs || []);
   function logDebug(msg) {
@@ -105,6 +106,10 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
 
   function isChannelContentUrl() {
     return /^\/channels\/[^/]+\/[^/]+/.test(location.pathname);
+  }
+
+  function isDmsRoot() {
+    return location.pathname === "/channels/@me" || location.pathname === "/app" || location.pathname === "/";
   }
 
   function isSettingsOpen() {
@@ -139,7 +144,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
-      /* Theme-aware tokens mapped to Discord's own CSS variables so Discord/Vencord themes skin our UI */
+      /* Theme-aware tokens mapped to Discord's own CSS variables so Discord/Vencord themes skin our bars */
       :root {
         --lb-bg: var(--background-floating, var(--bg-base-tertiary, #1e1f22));
         --lb-surface: var(--background-secondary, var(--bg-base-secondary, #2b2d31));
@@ -147,6 +152,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         --lb-text: var(--text-normal, #f2f3f5);
         --lb-muted: var(--text-muted, #949ba4);
         --lb-border: var(--background-modifier-accent, rgba(255, 255, 255, 0.08));
+        --lb-top-h: 48px;
         --lb-panels-h: 58px;
       }
 
@@ -168,16 +174,19 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         display: none !important;
       }
 
-      /* Reserve bottom space for the user bar ONLY in nav (DMs / Servers) where it is displayed */
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="app_"] > [class*="layers_"] {
+      /* Anchor the app layers strictly BELOW our 48px top bar (fixes top y-axis cut off!)
+         and ABOVE the always-visible bottom user/mic/headphones/settings bar. */
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="app_"] > [class*="layers_"] {
+        top: var(--lb-top-h) !important;
         bottom: var(--lb-panels-h) !important;
       }
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="app_"] > [class*="layers_"],
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}^="settings-"] [class*="app_"] > [class*="layers_"] {
+        top: var(--lb-top-h) !important;
         bottom: 0 !important;
       }
 
-      /* Neutralize fixed-position containing block properties on ancestors of panels_ so position: fixed stays viewport-anchored */
+      /* Neutralize every fixed-position containing block property on ancestors of panels_
+         so Ladybird resolves position: fixed to the Viewport across ALL views (never trapped or hidden!) */
       html.${MOBILE_CLASS}.${READY_CLASS} [data-lb-panels-ancestor="true"] {
         transform: none !important;
         translate: none !important;
@@ -190,7 +199,82 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         will-change: auto !important;
       }
 
-      /* ---- View: nav (DMs / Servers — full-width left side, user panel pinned at bottom: 0) ---- */
+      /* ---- Dynamic Top Bar (reuses Discord's DM/header bar style, updates per section) ---- */
+      #${TOP_BAR_ID} {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: var(--lb-top-h);
+        z-index: 210;
+        background: var(--lb-surface);
+        border-bottom: 1px solid var(--lb-border);
+        color: var(--lb-text);
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        box-sizing: border-box;
+        font: 600 16px/1.2 sans-serif;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS} #${TOP_BAR_ID} {
+        display: flex;
+      }
+      #${TOP_BAR_ID} button {
+        border: none;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--lb-text);
+        height: 36px;
+        padding: 0 10px;
+        font: 600 14px/1 sans-serif;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex: 0 0 auto;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #${TOP_BAR_ID} button.lb-top-pill {
+        background: var(--lb-bg);
+        color: var(--lb-text);
+        font-size: 13px;
+        padding: 0 12px;
+      }
+      #${TOP_BAR_ID} .lb-top-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 700;
+        font-size: 16px;
+      }
+
+      /* ---- Always-visible bottom user bar (name, avatar, mic, headphones, settings, active voice strip) ---- */
+      html.${MOBILE_CLASS}.${READY_CLASS} [data-lb-role="panels"] {
+        display: flex !important;
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        top: auto !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        max-height: 34vh !important;
+        overflow-y: auto !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        border-top: 1px solid var(--lb-border) !important;
+        box-sizing: border-box !important;
+        z-index: 200 !important;
+        pointer-events: auto !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}^="settings-"] [data-lb-role="panels"] {
+        display: none !important;
+      }
+
+      /* ---- View: nav (Servers rail + Channels/DMs list, full width) ---- */
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [data-lb-role="base"] {
         width: 100% !important;
         max-width: 100% !important;
@@ -239,30 +323,21 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         min-width: 0 !important;
       }
 
-      /* User panel (name, mic, headphones, settings, voice strip): pinned at bottom: 0 ONLY in nav (DMs/Servers) */
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [data-lb-role="panels"] {
-        position: fixed !important;
-        left: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        top: auto !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        max-height: 36vh !important;
-        overflow-y: auto !important;
-        margin: 0 !important;
-        border-radius: 0 !important;
-        border-top: 1px solid var(--lb-border) !important;
-        box-sizing: border-box !important;
-        z-index: 200 !important;
-      }
-
-      /* ---- View: chat (full-screen chat / DM / voice call — clean, no bottom bars) ---- */
+      /* ---- View: chat (full-screen DM / Channel / Friends / Voice call) ----
+         CRITICAL: Keep [data-lb-role="sidebar"] NOT display:none so its child [data-lb-role="panels"] stays visible! */
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="guilds"],
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="sidebar"],
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="channels"],
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="panels"] {
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="channels"] {
         display: none !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="sidebar"] {
+        width: 0 !important;
+        min-width: 0 !important;
+        max-width: 0 !important;
+        flex: 0 0 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        overflow: visible !important;
       }
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="base"],
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="track"],
@@ -276,26 +351,41 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         flex: 1 1 100% !important;
       }
 
-      /* Make room at top-left of chat header for the back arrow button */
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="page"] [class*="headerBar_"] {
-        padding-left: 46px !important;
-        box-sizing: border-box !important;
-        min-width: 0 !important;
-        max-width: 100% !important;
+      /* Hide right-side member list unless toggled via our top bar button */
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"]:not(.lb-dc-show-members) [data-lb-role="page"] [class*="membersWrap_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"]:not(.lb-dc-show-members) [data-lb-role="page"] [class*="nowPlayingColumn_"] {
+        display: none !important;
       }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"].lb-dc-show-members [data-lb-role="page"] [class*="chatContent_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"].lb-dc-show-members [data-lb-role="page"] [class*="peopleColumn_"] {
+        display: none !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"].lb-dc-show-members [data-lb-role="page"] [class*="membersWrap_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"].lb-dc-show-members [data-lb-role="page"] [class*="members_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"].lb-dc-show-members [data-lb-role="page"] [class*="nowPlayingColumn_"] {
+        display: flex !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        flex: 1 1 100% !important;
+      }
+
+      /* Toolbar / composer fit cleanly within width */
       html.${MOBILE_CLASS}.${READY_CLASS} [class*="toolbar_"] {
         flex-shrink: 1 !important;
         min-width: 0 !important;
         overflow-x: auto !important;
       }
-
-      /* Hide right-side member list / activity sidebar on narrow chat view unless toggled full-width */
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="page"] [class*="membersWrap_"],
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="page"] [class*="nowPlayingColumn_"] {
-        display: none !important;
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="form_"],
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="channelTextArea_"] {
+        max-width: 100% !important;
+        min-width: 0 !important;
+        margin-left: 6px !important;
+        margin-right: 6px !important;
+        box-sizing: border-box !important;
       }
 
-      /* Voice/video call stage & controls fit cleanly within 100% */
+      /* Voice/video call stage & controls fit cleanly */
       html.${MOBILE_CLASS}.${READY_CLASS} [class*="callContainer_"] {
         width: 100% !important;
         max-width: 100% !important;
@@ -312,20 +402,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         box-sizing: border-box !important;
       }
 
-      /* Message composer fits cleanly without clipping */
-      html.${MOBILE_CLASS}.${READY_CLASS} [class*="form_"],
-      html.${MOBILE_CLASS}.${READY_CLASS} [class*="channelTextArea_"] {
-        max-width: 100% !important;
-        min-width: 0 !important;
-        margin-left: 6px !important;
-        margin-right: 6px !important;
-        box-sizing: border-box !important;
-      }
-
       /* ---- Two-pane User & Vencord Settings ---- */
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}^="settings-"] [data-lb-role="panels"] {
-        display: none !important;
-      }
       html.${MOBILE_CLASS}.${READY_CLASS} [class*="standardSidebarView_"] {
         width: 100% !important;
         max-width: 100% !important;
@@ -347,8 +424,6 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         width: 100% !important;
         max-width: 100% !important;
         flex: 1 1 100% !important;
-        padding-top: 44px !important;
-        box-sizing: border-box !important;
       }
       html.${MOBILE_CLASS}.${READY_CLASS} [class*="contentColumn_"],
       html.${MOBILE_CLASS}.${READY_CLASS} [class*="customColumn_"] {
@@ -367,34 +442,9 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         box-sizing: border-box !important;
       }
 
-      /* ---- Minimal top-left back button (visible in chat & settings-content only; zero bottom nav bar!) ---- */
-      #${BACK_BTN_ID} {
-        display: none;
-        position: fixed;
-        top: 6px;
-        left: 6px;
-        z-index: 1500;
-        width: 36px;
-        height: 36px;
-        border: none;
-        border-radius: 10px;
-        background: var(--lb-surface);
-        color: var(--lb-text);
-        font: 700 20px/36px sans-serif;
-        text-align: center;
-        padding: 0;
-        cursor: pointer;
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
-        -webkit-tap-highlight-color: transparent;
-      }
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] #${BACK_BTN_ID},
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="settings-content"] #${BACK_BTN_ID} {
-        display: block;
-      }
-
       #${BAR_ID} {
         position: fixed;
-        top: 12px;
+        top: calc(var(--lb-top-h) + 8px);
         left: 12px;
         right: 12px;
         z-index: 2147483647;
@@ -430,10 +480,10 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   }
 
   function measurePanelsHeight(panelsEl) {
-    if (!panelsEl || currentView !== "nav") return;
+    if (!panelsEl) return;
     const h = Math.ceil(panelsEl.getBoundingClientRect().height);
     if (h <= 0) return;
-    const maxH = Math.floor((window.innerHeight || 800) * 0.36);
+    const maxH = Math.floor((window.innerHeight || 800) * 0.34);
     const clamped = Math.max(0, Math.min(h, maxH));
     if (clamped !== lastPanelsHeight) {
       lastPanelsHeight = clamped;
@@ -517,49 +567,160 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     return true;
   }
 
+  function cleanDocTitle() {
+    const raw = (document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*\|\s*Discord\s*$/i, "").replace(/^Discord\s*$/i, "").trim();
+    return raw;
+  }
+
+  function computeTopTitle() {
+    if (currentView === "settings-nav") return "Settings";
+    if (currentView === "settings-content") return activeSettingsTitle || "Settings";
+    if (currentView === "nav") {
+      if (isDmsRoot() || location.pathname.startsWith("/channels/@me")) {
+        return "Direct Messages";
+      }
+      const hdr = document.querySelector('[data-lb-role="channels"] header h1, [data-lb-role="channels"] header h2, [data-lb-role="channels"] [class*="name_"]');
+      if (hdr && hdr.textContent && hdr.textContent.trim()) return hdr.textContent.trim();
+      return cleanDocTitle() || "Servers";
+    }
+    // chat view
+    if (showMembersInChat) return "Members";
+    const hdr = document.querySelector('[data-lb-role="page"] h1, [data-lb-role="page"] [class*="headerBar_"] h2');
+    if (hdr && hdr.textContent && hdr.textContent.trim()) return hdr.textContent.trim();
+    if (location.pathname === "/channels/@me") return "Friends";
+    return cleanDocTitle() || "Chat";
+  }
+
+  function ensureTopBar() {
+    if (!document.body || document.getElementById(TOP_BAR_ID)) return;
+    const bar = document.createElement("header");
+    bar.id = TOP_BAR_ID;
+
+    const leftBtn = document.createElement("button");
+    leftBtn.type = "button";
+    leftBtn.id = "lb-top-left";
+    leftBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (currentView === "settings-content") setView("settings-nav");
+      else if (currentView === "settings-nav") {
+        const closeBtn = document.querySelector('[class*="closeButton_"], [aria-label="Close"]');
+        if (closeBtn) closeBtn.click();
+        setView(lastMainView);
+      } else if (currentView === "chat") {
+        if (showMembersInChat) {
+          showMembersInChat = false;
+          document.documentElement.classList.remove("lb-dc-show-members");
+          updateTopBar();
+        } else {
+          setView("nav");
+        }
+      }
+    }, true);
+
+    const title = document.createElement("div");
+    title.className = "lb-top-title";
+    title.id = "lb-top-title";
+
+    const rightBtn = document.createElement("button");
+    rightBtn.type = "button";
+    rightBtn.id = "lb-top-right";
+    rightBtn.className = "lb-top-pill";
+    rightBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (currentView === "nav") {
+        if (isDmsRoot() || location.pathname.startsWith("/channels/@me")) {
+          const friendsLink = document.querySelector('[data-lb-role="channels"] a[href="/channels/@me"], [data-lb-role="channels"] [data-list-item-id*="friends"]');
+          if (friendsLink) friendsLink.click();
+        }
+        setView("chat");
+      } else if (currentView === "chat") {
+        showMembersInChat = !showMembersInChat;
+        document.documentElement.classList.toggle("lb-dc-show-members", showMembersInChat);
+        if (showMembersInChat) {
+          const hasMembers = !!document.querySelector('[data-lb-role="page"] [class*="membersWrap_"], [data-lb-role="page"] [class*="nowPlayingColumn_"]');
+          if (!hasMembers) {
+            const showBtn = document.querySelector('[aria-label="Show Member List"]');
+            if (showBtn) showBtn.click();
+          }
+        }
+        updateTopBar();
+      }
+    }, true);
+
+    bar.appendChild(leftBtn);
+    bar.appendChild(title);
+    bar.appendChild(rightBtn);
+    document.body.appendChild(bar);
+    updateTopBar();
+  }
+
+  function updateTopBar() {
+    const leftBtn = document.getElementById("lb-top-left");
+    const titleEl = document.getElementById("lb-top-title");
+    const rightBtn = document.getElementById("lb-top-right");
+    if (!leftBtn || !titleEl || !rightBtn) return;
+
+    titleEl.textContent = computeTopTitle();
+
+    if (currentView === "nav") {
+      leftBtn.style.display = "none";
+      rightBtn.style.display = "inline-flex";
+      rightBtn.textContent = (isDmsRoot() || location.pathname === "/channels/@me") ? "Friends →" : "Chat →";
+    } else if (currentView === "chat") {
+      leftBtn.style.display = "inline-flex";
+      leftBtn.textContent = "←";
+      rightBtn.style.display = "inline-flex";
+      rightBtn.textContent = showMembersInChat ? "Chat" : "Members";
+    } else {
+      leftBtn.style.display = "inline-flex";
+      leftBtn.textContent = "←";
+      rightBtn.style.display = "none";
+    }
+  }
+
   function setView(view) {
     if (view === "nav" || view === "chat") {
       lastMainView = view;
     }
+    if (view !== "chat") {
+      showMembersInChat = false;
+      document.documentElement.classList.remove("lb-dc-show-members");
+    }
     currentView = view;
     const root = document.documentElement;
     if (root) root.setAttribute(VIEW_ATTR, view);
-    if (view === "nav" && lastPanelsEl) {
-      requestAnimationFrame(() => measurePanelsHeight(lastPanelsEl));
-    }
+    updateTopBar();
+    if (lastPanelsEl) requestAnimationFrame(() => measurePanelsHeight(lastPanelsEl));
   }
 
-  function ensureBackButton() {
-    if (!document.body || document.getElementById(BACK_BTN_ID)) return;
-    const btn = document.createElement("button");
-    btn.id = BACK_BTN_ID;
-    btn.type = "button";
-    btn.setAttribute("aria-label", "Back");
-    btn.textContent = "←";
-    btn.addEventListener("click", (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (currentView === "settings-content") setView("settings-nav");
-      else if (currentView === "chat") setView("nav");
-    }, true);
-    document.body.appendChild(btn);
-  }
-
-  // Natural left-to-right edge swipe to go back (chat -> nav, settings-content -> settings-nav)
+  // Real full-screen horizontal swipes like Discord Mobile (ignores horizontal scrollers)
   let swipeStartX = -1;
   let swipeStartY = -1;
   let swipeActive = false;
 
+  function isInsideHorizontalScroller(el) {
+    let cur = el;
+    while (cur && cur !== document.body) {
+      if (cur.scrollWidth > cur.clientWidth + 12) {
+        try {
+          const ox = getComputedStyle(cur).overflowX;
+          if (ox === "auto" || ox === "scroll") return true;
+        } catch (_) {}
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
   document.addEventListener("touchstart", (ev) => {
     if (!isMobileWidth() || !ev.touches || ev.touches.length !== 1) return;
+    if (isInsideHorizontalScroller(ev.target)) { swipeActive = false; return; }
     const t = ev.touches[0];
-    if ((currentView === "chat" || currentView === "settings-content") && t.clientX <= 40) {
-      swipeStartX = t.clientX;
-      swipeStartY = t.clientY;
-      swipeActive = true;
-    } else {
-      swipeActive = false;
-    }
+    swipeStartX = t.clientX;
+    swipeStartY = t.clientY;
+    swipeActive = true;
   }, { passive: true });
 
   document.addEventListener("touchend", (ev) => {
@@ -571,9 +732,23 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const dx = t.clientX - swipeStartX;
     const dy = Math.abs(t.clientY - swipeStartY);
     swipeActive = false;
-    if (dx >= 60 && dx > dy * 1.4) {
+    if (Math.abs(dx) < 65 || Math.abs(dx) < dy * 1.5) return;
+
+    if (dx > 0) {
+      // Swipe right -> back
       if (currentView === "settings-content") setView("settings-nav");
-      else if (currentView === "chat") setView("nav");
+      else if (currentView === "chat") {
+        if (showMembersInChat) {
+          showMembersInChat = false;
+          document.documentElement.classList.remove("lb-dc-show-members");
+          updateTopBar();
+        } else {
+          setView("nav");
+        }
+      }
+    } else if (dx < 0 && currentView === "nav") {
+      // Swipe left in nav -> forward to open chat/Friends
+      setView("chat");
     }
   }, { passive: true });
 
@@ -652,7 +827,16 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       setView(lastMainView);
       return true;
     }
-    if (currentView === "chat") { setView("nav"); return true; }
+    if (currentView === "chat") {
+      if (showMembersInChat) {
+        showMembersInChat = false;
+        document.documentElement.classList.remove("lb-dc-show-members");
+        updateTopBar();
+      } else {
+        setView("nav");
+      }
+      return true;
+    }
     return false;
   };
 
@@ -662,13 +846,12 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       if (!root) return;
       ensureViewportMeta();
       ensureStyles();
-      ensureBackButton();
+      ensureTopBar();
 
       const mobile = isMobileWidth();
       root.classList.toggle(MOBILE_CLASS, mobile);
       if (!mobile) {
-        // Full native desktop UI on external displays / desktop mode (>900px)
-        root.classList.remove(READY_CLASS);
+        root.classList.remove(READY_CLASS, "lb-dc-show-members");
         root.removeAttribute(VIEW_ATTR);
         root.removeAttribute(DOM_ATTR);
         root.style.removeProperty("--lb-panels-h");
@@ -703,6 +886,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         setView("chat");
       } else {
         root.setAttribute(VIEW_ATTR, currentView);
+        updateTopBar();
       }
     } catch (err) {
       logDebug(`syncState error: ${err && err.message ? err.message : String(err)}`);
@@ -724,7 +908,6 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     logDebug(`history hook failed: ${err && err.message ? err.message : String(err)}`);
   }
 
-  // Click delegation: channel/DM -> chat, server -> stay on nav, settings item -> settings-content
   document.addEventListener("click", (ev) => {
     try {
       if (!isMobileWidth()) return;
@@ -732,13 +915,15 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       if (!target || !target.closest) return;
 
       if (currentView === "nav") {
-        if (target.closest('[data-lb-role="channels"] a[href*="/channels/"], [data-lb-role="channels"] [data-list-item-id^="channels___"], [data-lb-role="channels"] a[href="/channels/@me"]')) {
+        if (target.closest('[data-lb-role="channels"] a[href*="/channels/"], [data-lb-role="channels"] [data-list-item-id^="channels___"], [data-lb-role="channels"] a[href="/channels/@me"], [data-lb-role="channels"] [data-list-item-id*="friends"]')) {
           setView("chat");
           return;
         }
       }
       if (currentView === "settings-nav") {
-        if (target.closest('[class*="sidebarRegion_"] [role="tab"], [class*="sidebarRegion_"] [class*="item_"]')) {
+        const item = target.closest('[class*="sidebarRegion_"] [role="tab"], [class*="sidebarRegion_"] [class*="item_"]');
+        if (item) {
+          activeSettingsTitle = (item.textContent || "Settings").trim() || "Settings";
           setTimeout(() => setView("settings-content"), 40);
           return;
         }
