@@ -66,3 +66,5 @@ cargo run -- targets youtube
 ```
 
 See [`UI/WebApps/docs/MULTIPLATFORM_ENGINE_GUIDE.md`](UI/WebApps/docs/MULTIPLATFORM_ENGINE_GUIDE.md) for CMake cross-compilation and upstream Ladybird engine optimization hotspots.
+
+See [`UI/WebApps/docs/FUTURE_HARDWARE_PLAN.md`](UI/WebApps/docs/FUTURE_HARDWARE_PLAN.md) for the **niche hardware architecture diagram** (3DS, PS Vita, Switch, Pi), `LibWeb`/`LibJS` bottleneck optimizations, and **dynamic forced compilation** to unknown hardware endpoints.
