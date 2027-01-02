@@ -37,6 +37,12 @@ block_autoplay_previews = true
 background_audio_only = true
 max_poll_interval_ms = 5000
 disable_background_script_when_idle = true
+max_disk_cache_mb = 192
+discard_inactive_tab_after_minutes = 10
+spare_helper_processes = 1
+webrtc_idle_teardown_seconds = 0
+trim_memory_on_hidden = true
+enable_extension_background_worker = false
 
 [isolation]
 runtime_mode = "shared_engine_daemon"

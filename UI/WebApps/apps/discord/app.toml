@@ -39,9 +39,9 @@ block_autoplay_previews = true
 background_audio_only = false
 max_poll_interval_ms = 10000
 disable_background_script_when_idle = false
-max_disk_cache_mb = 256
+max_disk_cache_mb = 192
 discard_inactive_tab_after_minutes = 15
-spare_helper_processes = 0
+spare_helper_processes = 1
 webrtc_idle_teardown_seconds = 30
 trim_memory_on_hidden = true
 enable_extension_background_worker = false
@@ -53,6 +53,7 @@ separate_cookies = true
 separate_cache = true
 single_instance = true
 share_engine_assets = true
+app_id_override = "org.ladybird.webapp.discord"
 
 [plugins]
 allow_unsigned = true

@@ -27,6 +27,7 @@ fn print_usage() {
     eprintln!("  validate <app>           Validate apps/<app>/app.toml");
     eprintln!("  emit-filters <app>       Print content filter rules for <app>");
     eprintln!("  emit-dnr <app>           Print Ladybird DNR CSP-stripping JSON rules for <app>");
+    eprintln!("  emit-engine-config <app> Print Ladybird EngineSettings & RAM budget JSON for <app>");
     eprintln!("  targets <app>            Print build target matrix for <app>");
     eprintln!("  isolation <app>          Print shared-runtime isolation layout for <app>");
     eprintln!("  desktop-entry <app>      Print Linux .desktop launcher for <app>");
@@ -105,6 +106,28 @@ fn main() -> ExitCode {
             match load_app(&dir, app_name) {
                 Ok(app) => {
                     print!("{}", emit_dnr_csp_rules(&app.config));
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {}", err);
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        "emit-engine-config" => {
+            let Some(app_name) = args.get(1) else {
+                eprintln!("error: missing <app> argument");
+                print_usage();
+                return ExitCode::FAILURE;
+            };
+            match load_app(&dir, app_name) {
+                Ok(app) => {
+                    print!(
+                        "{}",
+                        app.config
+                            .battery
+                            .to_engine_config_json(app.config.features.adblock)
+                    );
                     ExitCode::SUCCESS
                 }
                 Err(err) => {

@@ -145,6 +145,13 @@ if unzip -l "$ASSETS_DIR/ladybird-assets.zip" | grep -F 'ladybird/pdfjs/' >/dev/
   SAVED_ASSETS_KB=$(( (BEFORE_ASSETS - AFTER_ASSETS) / 1024 ))
   echo "==> Stripped unused ladybird/pdfjs/ viewer (${SAVED_ASSETS_KB} KB saved in assets zip)"
 fi
+if unzip -l "$ASSETS_DIR/ladybird-assets.zip" | grep -F 'ladybird/about-pages/' >/dev/null; then
+  BEFORE_ABOUT=$(stat -c '%s' "$ASSETS_DIR/ladybird-assets.zip")
+  zip -q -d "$ASSETS_DIR/ladybird-assets.zip" 'ladybird/about-pages/*' >/dev/null || true
+  AFTER_ABOUT=$(stat -c '%s' "$ASSETS_DIR/ladybird-assets.zip")
+  SAVED_ABOUT_KB=$(( (BEFORE_ABOUT - AFTER_ABOUT) / 1024 ))
+  echo "==> Stripped unused desktop ladybird/about-pages/ (${SAVED_ABOUT_KB} KB saved in assets zip)"
+fi
 
 echo "==> Checking DT_NEEDED references before stripping unused helpers..."
 BEFORE_BYTES=$(du -sb "$JNI_DIR" | awk '{print $1}')

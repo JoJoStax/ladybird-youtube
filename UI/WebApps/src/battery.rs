@@ -125,4 +125,36 @@ impl BatteryPolicy {
         }
         out
     }
+
+    /// Emit a Ladybird EngineSettings + runtime RAM budget JSON payload for Android/desktop hosts.
+    pub fn to_engine_config_json(&self, adblock_enabled: bool) -> String {
+        let autoplay = if self.block_autoplay_previews {
+            "block-audio"
+        } else {
+            "allow-audio-and-video"
+        };
+        format!(
+            concat!(
+                "{{\n",
+                "  \"network.http_cache.maximum_size_mb\": {},\n",
+                "  \"tabs.discardHiddenTabsAfterMinutes\": {},\n",
+                "  \"tabs.tabProcesses\": \"perSite\",\n",
+                "  \"autoplay.policy\": \"{}\",\n",
+                "  \"contentBlockers.enabled\": {},\n",
+                "  \"spareHelperProcesses\": {},\n",
+                "  \"webrtcIdleTeardownSeconds\": {},\n",
+                "  \"trimMemoryOnHidden\": {},\n",
+                "  \"enableExtensionBackgroundWorker\": {}\n",
+                "}}\n"
+            ),
+            self.max_disk_cache_mb,
+            self.discard_inactive_tab_after_minutes,
+            autoplay,
+            adblock_enabled,
+            self.spare_helper_processes,
+            self.webrtc_idle_teardown_seconds,
+            self.trim_memory_on_hidden,
+            self.enable_extension_background_worker
+        )
+    }
 }
