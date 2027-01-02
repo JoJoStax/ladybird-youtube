@@ -212,6 +212,44 @@ impl AppConfig {
             battery.disable_background_script_when_idle =
                 optional_bool(map, "battery", "disable_background_script_when_idle")?
                     .unwrap_or(battery.disable_background_script_when_idle);
+            if let Some(mb) = optional_int(map, "battery", "max_disk_cache_mb")? {
+                if mb < 0 {
+                    return Err(ConfigError::new(
+                        "battery.max_disk_cache_mb must be non-negative",
+                    ));
+                }
+                battery.max_disk_cache_mb = mb as u64;
+            }
+            if let Some(mins) = optional_int(map, "battery", "discard_inactive_tab_after_minutes")? {
+                if mins < 0 {
+                    return Err(ConfigError::new(
+                        "battery.discard_inactive_tab_after_minutes must be non-negative",
+                    ));
+                }
+                battery.discard_inactive_tab_after_minutes = mins as u64;
+            }
+            if let Some(spares) = optional_int(map, "battery", "spare_helper_processes")? {
+                if spares < 0 {
+                    return Err(ConfigError::new(
+                        "battery.spare_helper_processes must be non-negative",
+                    ));
+                }
+                battery.spare_helper_processes = spares as u64;
+            }
+            if let Some(secs) = optional_int(map, "battery", "webrtc_idle_teardown_seconds")? {
+                if secs < 0 {
+                    return Err(ConfigError::new(
+                        "battery.webrtc_idle_teardown_seconds must be non-negative",
+                    ));
+                }
+                battery.webrtc_idle_teardown_seconds = secs as u64;
+            }
+            battery.trim_memory_on_hidden =
+                optional_bool(map, "battery", "trim_memory_on_hidden")?
+                    .unwrap_or(battery.trim_memory_on_hidden);
+            battery.enable_extension_background_worker =
+                optional_bool(map, "battery", "enable_extension_background_worker")?
+                    .unwrap_or(battery.enable_extension_background_worker);
         }
 
         let mut isolation = IsolationPolicy::default();

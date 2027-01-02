@@ -13,7 +13,15 @@ allowed_hosts = [
     "discord.media",
     "discordapp.net",
     "cdn.discordapp.com",
+    "discord.new",
+    "discordstatus.com",
     "hcaptcha.com",
+    "challenges.cloudflare.com",
+    "cloudflare.com",
+    "accounts.google.com",
+    "www.google.com",
+    "gstatic.com",
+    "www.gstatic.com",
     "raw.githubusercontent.com",
 ]
 
@@ -31,6 +39,12 @@ block_autoplay_previews = true
 background_audio_only = false
 max_poll_interval_ms = 10000
 disable_background_script_when_idle = false
+max_disk_cache_mb = 256
+discard_inactive_tab_after_minutes = 15
+spare_helper_processes = 0
+webrtc_idle_teardown_seconds = 30
+trim_memory_on_hidden = true
+enable_extension_background_worker = false
 
 [isolation]
 runtime_mode = "shared_engine_daemon"

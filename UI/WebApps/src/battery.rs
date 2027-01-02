@@ -8,6 +8,12 @@ pub struct BatteryPolicy {
     pub background_audio_only: bool,
     pub max_poll_interval_ms: u64,
     pub disable_background_script_when_idle: bool,
+    pub max_disk_cache_mb: u64,
+    pub discard_inactive_tab_after_minutes: u64,
+    pub spare_helper_processes: u64,
+    pub webrtc_idle_teardown_seconds: u64,
+    pub trim_memory_on_hidden: bool,
+    pub enable_extension_background_worker: bool,
 }
 
 impl Default for BatteryPolicy {
@@ -18,6 +24,12 @@ impl Default for BatteryPolicy {
             background_audio_only: true,
             max_poll_interval_ms: 5000,
             disable_background_script_when_idle: true,
+            max_disk_cache_mb: 256,
+            discard_inactive_tab_after_minutes: 15,
+            spare_helper_processes: 0,
+            webrtc_idle_teardown_seconds: 30,
+            trim_memory_on_hidden: true,
+            enable_extension_background_worker: false,
         }
     }
 }
@@ -66,6 +78,29 @@ impl BatteryPolicy {
             content_script_flags.push("DISABLE_BACKGROUND_SCRIPT_WHEN_IDLE=1".to_string());
         } else {
             content_script_flags.push("DISABLE_BACKGROUND_SCRIPT_WHEN_IDLE=0".to_string());
+        }
+
+        if self.max_disk_cache_mb > 0 {
+            ladybird_flags.push(format!("--max-disk-cache-mb={}", self.max_disk_cache_mb));
+        }
+        if self.discard_inactive_tab_after_minutes > 0 {
+            ladybird_flags.push(format!(
+                "--discard-inactive-tab-minutes={}",
+                self.discard_inactive_tab_after_minutes
+            ));
+        }
+        ladybird_flags.push(format!("--spare-helper-processes={}", self.spare_helper_processes));
+        if self.webrtc_idle_teardown_seconds > 0 {
+            ladybird_flags.push(format!(
+                "--webrtc-idle-teardown-seconds={}",
+                self.webrtc_idle_teardown_seconds
+            ));
+        }
+        if self.trim_memory_on_hidden {
+            ladybird_flags.push("--trim-memory-on-hidden".to_string());
+        }
+        if !self.enable_extension_background_worker {
+            ladybird_flags.push("--disable-extension-background-worker".to_string());
         }
 
         BatteryRecommendations {
