@@ -69,7 +69,10 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   const MOBILE_MAX_WIDTH = 800;
 
   function isMobileWidth() {
-    return window.innerWidth <= MOBILE_MAX_WIDTH;
+    const w = window.innerWidth || 0;
+    const sw = (window.screen && window.screen.width) || 0;
+    const eff = w > 0 && sw > 0 ? Math.min(w, sw) : (w || sw);
+    return eff > 0 && eff <= MOBILE_MAX_WIDTH;
   }
 
   function isChannelContentUrl() {
@@ -98,6 +101,10 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
+      html, body, #app-mount {
+        overscroll-behavior-y: none !important;
+      }
+
       @media (max-width: ${MOBILE_MAX_WIDTH}px) {
         html.${MOBILE_CLASS},
         html.${MOBILE_CLASS} body,
@@ -105,6 +112,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
           width: 100vw !important;
           max-width: 100vw !important;
           overflow-x: hidden !important;
+          overscroll-behavior-y: none !important;
           -webkit-text-size-adjust: 100%;
         }
 
@@ -256,31 +264,28 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       #${BTN_ID} {
         display: none;
         position: fixed;
-        top: 6px;
+        top: calc(env(safe-area-inset-top, 0px) + 6px);
         left: 6px;
         z-index: 2147483640;
-        width: 34px;
-        height: 34px;
+        width: 42px;
+        height: 42px;
         border: none;
-        border-radius: 10px;
-        background: rgba(43, 45, 49, 0.86);
+        border-radius: 12px;
+        background: rgba(43, 45, 49, 0.90);
         color: #f2f3f5;
-        font-size: 18px;
-        line-height: 34px;
+        font-size: 20px;
+        line-height: 42px;
         text-align: center;
         padding: 0;
         cursor: pointer;
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
         -webkit-tap-highlight-color: transparent;
       }
       html.${MOBILE_CLASS} #${BTN_ID} {
         display: block;
       }
       html.${MOBILE_CLASS}.${NAV_OPEN_CLASS} #${BTN_ID} {
-        left: auto;
-        right: 8px;
-        top: 8px;
-        background: rgba(88, 101, 242, 0.92);
+        background: rgba(88, 101, 242, 0.94);
       }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -303,6 +308,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     document.body.appendChild(btn);
   }
 
+  let lastPathname = location.pathname;
+
   function syncState(autoCloseOnRoute) {
     const root = document.documentElement;
     if (!root) return;
@@ -317,7 +324,12 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       return;
     }
 
-    if (autoCloseOnRoute) {
+    const pathnameChanged = location.pathname !== lastPathname;
+    if (pathnameChanged) {
+      lastPathname = location.pathname;
+    }
+
+    if (autoCloseOnRoute || pathnameChanged) {
       if (isChannelContentUrl()) {
         root.classList.remove(NAV_OPEN_CLASS);
       } else if (location.pathname === "/channels/@me" || location.pathname.startsWith("/channels/")) {
@@ -328,6 +340,18 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const btn = document.getElementById(BTN_ID);
     if (btn) {
       btn.textContent = root.classList.contains(NAV_OPEN_CLASS) ? "✕" : "☰";
+    }
+  }
+
+  // Hook SPA history transitions so /app -> /channels/@me -> /channels/<guild>/<channel> always updates layout
+  for (const method of ["pushState", "replaceState"]) {
+    const orig = history[method];
+    if (typeof orig === "function") {
+      history[method] = function (...args) {
+        const ret = orig.apply(this, args);
+        setTimeout(() => syncState(true), 0);
+        return ret;
+      };
     }
   }
 
@@ -358,8 +382,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   } else {
     syncState(true);
   }
-  window.addEventListener("load", () => syncState(false), { once: true });
-  [120, 450, 1200, 2600].forEach((ms) => setTimeout(() => syncState(false), ms));
+  window.addEventListener("load", () => syncState(true), { once: true });
+  [120, 450, 1200, 2600, 4500].forEach((ms) => setTimeout(() => syncState(false), ms));
 })();
 JS
 
@@ -397,17 +421,18 @@ if rules_path.is_file():
             raise SystemExit(f"Rule id={rule.get('id')} omits resourceTypes (Ladybird requires explicit main_frame opt-in)")
     print(f"    verified {len(rules)} DNR modifyHeaders rule(s)")
 
-# 4. Register lightweight Discord desktop-to-mobile responsive layout adapter.
+# 4. Register lightweight Discord desktop-to-mobile responsive layout adapter in MAIN world.
 content_scripts = manifest.setdefault("content_scripts", [])
 adapter_entry = {
     "matches": ["*://*.discord.com/*"],
     "js": ["discord-mobile-adapter.js"],
     "run_at": "document_start",
     "all_frames": False,
+    "world": "MAIN",
 }
 if not any("discord-mobile-adapter.js" in cs.get("js", []) for cs in content_scripts):
     content_scripts.append(adapter_entry)
-    print("    registered discord-mobile-adapter.js content script")
+    print("    registered discord-mobile-adapter.js content script (world: MAIN)")
 
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 PY
