@@ -87,6 +87,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   let shellObserveTimer = null;
   let observedSidebarEl = null;
   let observedTrackEl = null;
+  let lastShellRefs = null;
 
   const logs = (window.__lbDiscordLogs = window.__lbDiscordLogs || []);
   function logDebug(msg) {
@@ -294,8 +295,12 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         z-index: 200 !important;
         pointer-events: auto !important;
       }
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}^="settings-"] [data-lb-role="panels"] {
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}^="settings-"] [data-lb-role="panels"],
+      html.${MOBILE_CLASS}.${READY_CLASS}.lb-dc-typing [data-lb-role="panels"] {
         display: none !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}.lb-dc-typing [class*="app_"] > [class*="layers_"] {
+        bottom: 0 !important;
       }
       html.${MOBILE_CLASS}.${READY_CLASS} [data-lb-role="panels"] > * {
         width: 100% !important;
@@ -743,6 +748,20 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const avatarWrap = panelsEl.querySelector('[class*="avatarWrapper_"]');
     const userPanelEl = avatarWrap ? (avatarWrap.closest('[class*="container_"]') || avatarWrap.parentElement) : null;
 
+    const sameRefs = lastShellRefs &&
+      lastShellRefs.panelsEl === panelsEl &&
+      lastShellRefs.userPanelEl === userPanelEl &&
+      lastShellRefs.guildsEl === guildsEl &&
+      lastShellRefs.sidebarEl === sidebarEl &&
+      lastShellRefs.channelsEl === channelsEl &&
+      lastShellRefs.trackEl === trackEl &&
+      lastShellRefs.pageEl === pageEl &&
+      lastShellRefs.baseEl === baseEl;
+    if (sameRefs) {
+      return true;
+    }
+    lastShellRefs = { panelsEl, userPanelEl, guildsEl, sidebarEl, channelsEl, trackEl, pageEl, baseEl };
+
     clearShellTags();
     panelsEl.setAttribute("data-lb-role", "panels");
     if (userPanelEl && userPanelEl !== panelsEl) userPanelEl.setAttribute("data-lb-role", "user-panel");
@@ -915,9 +934,40 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     return false;
   }
 
+  function isEditableEl(el) {
+    return !!(el && el.closest && el.closest('input, textarea, [contenteditable=""], [contenteditable="true"], [role="textbox"], [data-slate-editor="true"], [class*="channelTextArea_"], [class*="editor_"]'));
+  }
+
+  function resetSwipe() {
+    swipeActive = false;
+    swipeStartX = -1;
+    swipeStartY = -1;
+  }
+
+  document.addEventListener("touchcancel", resetSwipe, { passive: true });
+  document.addEventListener("keydown", resetSwipe, { passive: true });
+  document.addEventListener("input", resetSwipe, { passive: true });
+  document.addEventListener("focusin", (ev) => {
+    resetSwipe();
+    if (isEditableEl(ev.target)) {
+      document.documentElement.classList.add("lb-dc-typing");
+    }
+  }, true);
+  document.addEventListener("focusout", () => {
+    resetSwipe();
+    setTimeout(() => {
+      if (!isEditableEl(document.activeElement)) {
+        document.documentElement.classList.remove("lb-dc-typing");
+      }
+    }, 120);
+  }, true);
+
   document.addEventListener("touchstart", (ev) => {
-    if (!isMobileWidth() || !ev.touches || ev.touches.length !== 1) return;
-    if (isInsideHorizontalScroller(ev.target)) { swipeActive = false; return; }
+    if (!isMobileWidth() || !ev.touches || ev.touches.length !== 1) { resetSwipe(); return; }
+    if (isEditableEl(ev.target) || isEditableEl(document.activeElement)) { resetSwipe(); return; }
+    const sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed) { resetSwipe(); return; }
+    if (isInsideHorizontalScroller(ev.target)) { resetSwipe(); return; }
     const t = ev.touches[0];
     swipeStartX = t.clientX;
     swipeStartY = t.clientY;
@@ -926,14 +976,18 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
 
   document.addEventListener("touchend", (ev) => {
     if (!swipeActive || !ev.changedTouches || ev.changedTouches.length !== 1) {
-      swipeActive = false;
+      resetSwipe();
+      return;
+    }
+    if (isEditableEl(ev.target) || isEditableEl(document.activeElement)) {
+      resetSwipe();
       return;
     }
     const t = ev.changedTouches[0];
     const dx = t.clientX - swipeStartX;
     const dy = Math.abs(t.clientY - swipeStartY);
-    swipeActive = false;
-    if (Math.abs(dx) < 65 || Math.abs(dx) < dy * 1.5) return;
+    resetSwipe();
+    if (Math.abs(dx) < 72 || Math.abs(dx) < dy * 1.6) return;
 
     if (dx > 0) {
       if (currentView === "settings-content") setView("settings-nav");
@@ -1056,13 +1110,19 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         root.style.removeProperty("--lb-panels-h");
         if (panelsObserver) { try { panelsObserver.disconnect(); } catch (_) {} panelsObserver = null; lastPanelsEl = null; lastPanelsHeight = -1; }
         if (shellObserver) { try { shellObserver.disconnect(); } catch (_) {} shellObserver = null; observedSidebarEl = null; observedTrackEl = null; }
+        lastShellRefs = null;
         clearShellTags();
         return;
       }
 
       const tagged = tagShellElements();
-      root.classList.toggle(READY_CLASS, tagged);
-      if (!tagged) return;
+      if (!tagged) {
+        if (!root.classList.contains("lb-dc-typing")) {
+          root.classList.remove(READY_CLASS);
+        }
+        return;
+      }
+      root.classList.add(READY_CLASS);
 
       removeRecoveryBar();
       try { sessionStorage.setItem(RETRY_KEY, "0"); } catch (_) {}
@@ -1172,7 +1232,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     syncState(false);
   }
   window.addEventListener("load", () => syncState(false), { once: true });
-  [250, 800, 1800, 3500, 6000, 10000].forEach((ms) => setTimeout(() => syncState(false), ms));
+  [250, 800, 1800, 3500, 6000, 10000].forEach((ms) => setTimeout(() => { if (!document.documentElement.classList.contains(READY_CLASS)) syncState(false); }, ms));
   [9000, 16000].forEach((ms) => setTimeout(() => runWatchdog(ms / 1000), ms));
 })();
 JS
