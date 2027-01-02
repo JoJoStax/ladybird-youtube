@@ -9,9 +9,13 @@ Instead of bundling 50 copies of Chromium and Node, every app shares **one** Lad
 ```
 UI/WebApps/
 ├── Cargo.toml
+├── CMakeLists.txt          # Cross-platform CMake integration (standalone or UI/CMakeLists.txt)
 ├── README.md
+├── include/
+│   └── ladybird_webapps.h  # Stable C-ABI header matching src/ffi.rs
 ├── docs/
-│   └── ENGINE_COMPATIBILITY.md # Verified Ladybird Rust WebExtension findings
+│   ├── ENGINE_COMPATIBILITY.md
+│   └── MULTIPLATFORM_ENGINE_GUIDE.md
 ├── apps/
 │   ├── youtube/
 │   │   └── app.toml
@@ -21,8 +25,8 @@ UI/WebApps/
     ├── lib.rs       # Module exports & unit tests
     ├── main.rs      # CLI: lb-webapp-builder
     ├── config.rs    # Strict TOML-subset parser for app.toml
-    ├── guard.rs     # Pure-Rust URL allowlist guard (matches YouTubeGuard.kt)
-    ├── battery.rs   # Battery policy model & Ladybird recommendations
+    ├── guard.rs     # Pure-Rust URL allowlist guard
+    ├── battery.rs   # Battery & RAM policy model + EngineSettings JSON emitter
     ├── isolation.rs # Shared-engine, isolated-app model & .desktop launcher generator
     ├── plugins.rs   # [plugins] policy, DNR CSP-stripping generator & MV3 compat checker
     ├── builder.rs   # Multi-app discovery, filter/script generation, target matrix
@@ -47,6 +51,7 @@ cd UI/WebApps
 cargo run -- list
 cargo run -- validate youtube
 cargo run -- validate discord
+cargo run -- emit-engine-config discord
 cargo run -- emit-dnr discord
 cargo run -- isolation youtube
 cargo run -- isolation discord
@@ -55,6 +60,8 @@ cargo run -- emit-filters youtube
 cargo run -- targets discord
 cargo run -- check-url youtube https://m.youtube.com/watch?v=123
 ```
+
+See [docs/MULTIPLATFORM_ENGINE_GUIDE.md](docs/MULTIPLATFORM_ENGINE_GUIDE.md) for CMake cross-compilation and upstream Ladybird engine optimization hotspots.
 
 ## Adding a New App
 
