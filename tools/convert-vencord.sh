@@ -56,21 +56,26 @@ fi
 echo "==> Extracting extension archive..."
 unzip -q "$SRC_ZIP" -d "$WORK_DIR"
 
-echo "==> Injecting lightweight Discord mobile layout adapter + load watchdog..."
+echo "==> Injecting theme-ready Discord mobile layout adapter (full desktop on wide/external displays)..."
 cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
 (() => {
   if (window.__lbDiscordMobileAdapterLoaded) return;
   window.__lbDiscordMobileAdapterLoaded = true;
 
   const STYLE_ID = "lb-dc-mobile-style";
-  const BTN_ID = "lb-dc-nav-toggle";
+  const NAV_BAR_ID = "lb-dc-bottom-bar";
+  const SETTINGS_BACK_ID = "lb-dc-settings-back";
   const BAR_ID = "lb-dc-recovery-bar";
-  const NAV_OPEN_CLASS = "lb-dc-nav-open";
   const MOBILE_CLASS = "lb-dc-mobile";
   const READY_CLASS = "lb-dc-ready";
-  const MOBILE_MAX_WIDTH = 800;
+  const VIEW_ATTR = "data-lb-view";
+  // Above 900px (external display / desktop mode / landscape tablet), render native full desktop Discord untouched.
+  const MOBILE_MAX_WIDTH = 900;
   const RETRY_KEY = "lb_dc_auto_reload_count";
   const MAX_AUTO_RELOADS = 2;
+
+  let currentView = "chat"; // "chat" | "nav" | "members" | "voice" | "settings-nav" | "settings-content"
+  let lastPathname = location.pathname;
 
   const logs = (window.__lbDiscordLogs = window.__lbDiscordLogs || []);
   function logDebug(msg) {
@@ -89,10 +94,9 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   });
 
   function isMobileWidth() {
-    const w = window.innerWidth || 0;
-    const sw = (window.screen && window.screen.width) || 0;
-    const eff = w > 0 && sw > 0 ? Math.min(w, sw) : (w || sw);
-    return eff > 0 && eff <= MOBILE_MAX_WIDTH;
+    // Use viewport width directly so external displays / desktop mode (>900px) always get the full desktop UI.
+    const w = window.innerWidth || document.documentElement.clientWidth || 0;
+    return w > 0 && w <= MOBILE_MAX_WIDTH;
   }
 
   function isChannelContentUrl() {
@@ -100,15 +104,22 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   }
 
   function isDiscordAppMounted() {
-    const guilds = document.querySelector('nav[aria-label="Servers sidebar"], [class*="guilds_"]');
+    const guilds = document.querySelector('nav[aria-label="Servers sidebar"], [data-list-id="guildsnav"], [class*="guilds_"]');
     const base = document.querySelector('[class*="base_"]');
     return !!(guilds && base);
   }
 
+  function isSettingsOpen() {
+    return !!document.querySelector('[class*="standardSidebarView_"]');
+  }
+
+  function isVoiceCallActive() {
+    return !!document.querySelector('[class*="callContainer_"], [class*="connection_"][class*="voice_"]');
+  }
+
   function hasAnyVisibleContent() {
     const mount = document.getElementById("app-mount");
-    if (!mount) return false;
-    if (mount.children.length === 0) return false;
+    if (!mount || mount.children.length === 0) return false;
     const txt = (mount.innerText || "").trim();
     if (txt.length > 0) return true;
     return !!mount.querySelector("input, button, svg, img, nav, main");
@@ -123,7 +134,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       meta.name = "viewport";
       head.appendChild(meta);
     }
-    const desired = "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover";
+    const desired = "width=device-width, initial-scale=1.0, viewport-fit=cover";
     if (meta.getAttribute("content") !== desired) {
       meta.setAttribute("content", desired);
     }
@@ -134,191 +145,261 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const style = document.createElement("style");
     style.id = STYLE_ID;
     style.textContent = `
+      /* Theme-aware tokens mapped to Discord's own CSS variables so any Discord/Vencord theme skins our chrome */
+      :root {
+        --lb-bg: var(--background-floating, var(--bg-base-tertiary, #1e1f22));
+        --lb-surface: var(--background-secondary, var(--bg-base-secondary, #2b2d31));
+        --lb-accent: var(--brand-experiment, var(--brand-500, #5865f2));
+        --lb-text: var(--text-normal, #f2f3f5);
+        --lb-muted: var(--text-muted, #949ba4);
+        --lb-border: var(--background-modifier-accent, rgba(255, 255, 255, 0.08));
+        --lb-bar-h: 48px;
+      }
+
       html, body, #app-mount {
         overscroll-behavior-y: none !important;
       }
 
-      /* Mobile layout rules ONLY apply after the real Discord shell (guilds + base) mounts,
-         so login, splash, loading spinner, and error screens can NEVER be hidden into a grey screen. */
-      @media (max-width: ${MOBILE_MAX_WIDTH}px) {
-        html.${MOBILE_CLASS}.${READY_CLASS},
-        html.${MOBILE_CLASS}.${READY_CLASS} body,
-        html.${MOBILE_CLASS}.${READY_CLASS} #app-mount {
-          width: 100vw !important;
-          max-width: 100vw !important;
-          overflow-x: hidden !important;
-          overscroll-behavior-y: none !important;
-          -webkit-text-size-adjust: 100%;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="app_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="layers_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="layer_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="container_"] {
-          max-width: 100vw !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="base_"] {
-          width: 100vw !important;
-          max-width: 100vw !important;
-          min-width: 0 !important;
-          overflow-x: hidden !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) nav[aria-label="Servers sidebar"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="guilds_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="sidebar_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="sidebarList_"] {
-          display: none !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="chat_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="chatContent_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="content_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) main,
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="callContainer_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="wrapper_"] {
-          min-width: 0 !important;
-          max-width: 100vw !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="chat_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="callContainer_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="page_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}:not(.${NAV_OPEN_CLASS}) [class*="tabBody_"] {
-          width: 100vw !important;
-          flex: 1 1 100% !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} nav[aria-label="Servers sidebar"],
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="guilds_"] {
-          display: flex !important;
-          width: 56px !important;
-          min-width: 56px !important;
-          max-width: 56px !important;
-          flex: 0 0 56px !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="sidebar_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="sidebarList_"] {
-          display: flex !important;
-          flex-direction: column !important;
-          width: calc(100vw - 56px) !important;
-          min-width: 0 !important;
-          max-width: calc(100vw - 56px) !important;
-          flex: 1 1 auto !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="panels_"] {
-          width: 100% !important;
-          max-width: 100% !important;
-          box-sizing: border-box !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="chat_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="callContainer_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="container_"] > main,
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="peopleColumn_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="nowPlayingColumn_"] {
-          display: none !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="membersWrap_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="members_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="nowPlayingColumn_"] {
-          display: none !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="bottomControls_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="videoControls_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="actionButtons_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="controlSection_"] {
-          max-width: 100vw !important;
-          flex-wrap: wrap !important;
-          gap: 6px !important;
-          justify-content: center !important;
-          box-sizing: border-box !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="headerBar_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="title_"] {
-          min-width: 0 !important;
-          max-width: 100vw !important;
-          padding-left: 52px !important;
-          box-sizing: border-box !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="headerBar_"],
-        html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} [class*="title_"] {
-          padding-left: 8px !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="toolbar_"] {
-          flex-shrink: 1 !important;
-          min-width: 0 !important;
-          overflow-x: auto !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="form_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="channelTextArea_"] {
-          max-width: 100% !important;
-          min-width: 0 !important;
-          margin-left: 6px !important;
-          margin-right: 6px !important;
-          box-sizing: border-box !important;
-        }
-
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="standardSidebarView_"] {
-          flex-direction: column !important;
-          overflow-y: auto !important;
-        }
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="sidebarRegion_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="contentRegion_"] {
-          width: 100vw !important;
-          max-width: 100vw !important;
-          min-width: 0 !important;
-          flex: 0 0 auto !important;
-        }
-        html.${MOBILE_CLASS}.${READY_CLASS} [role="dialog"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="modal_"],
-        html.${MOBILE_CLASS}.${READY_CLASS} [class*="popout_"] {
-          max-width: 96vw !important;
-          max-height: 92vh !important;
-          overflow-y: auto !important;
-          box-sizing: border-box !important;
-        }
+      /* Strictly gated behind lb-dc-mobile AND lb-dc-ready so login, splash, and external desktop displays are untouched */
+      html.${MOBILE_CLASS}.${READY_CLASS},
+      html.${MOBILE_CLASS}.${READY_CLASS} body,
+      html.${MOBILE_CLASS}.${READY_CLASS} #app-mount {
+        width: 100% !important;
+        max-width: 100% !important;
+        overflow-x: hidden !important;
+        -webkit-text-size-adjust: 100%;
       }
 
-      #${BTN_ID} {
+      /* Reserve bottom bar height only inside the active app shell */
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="app_"] > [class*="layers_"] {
+        bottom: var(--lb-bar-h) !important;
+      }
+
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="base_"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        flex: 1 1 100% !important;
+      }
+
+      /* ---- View: chat (default full-width reading/typing/voice) ---- */
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] nav[aria-label="Servers sidebar"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="guilds_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="sidebar_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="sidebarList_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="membersWrap_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="nowPlayingColumn_"] {
+        display: none !important;
+      }
+
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="chat_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="page_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="tabBody_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="peopleColumn_"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+        flex: 1 1 100% !important;
+      }
+
+      /* ---- View: nav (Servers rail + full-width Channels/DMs + user voice controls) ---- */
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] nav[aria-label="Servers sidebar"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="guilds_"] {
+        display: flex !important;
+        width: 60px !important;
+        min-width: 60px !important;
+        max-width: 60px !important;
+        flex: 0 0 60px !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="sidebar_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="sidebarList_"] {
+        display: flex !important;
+        flex-direction: column !important;
+        width: calc(100% - 60px) !important;
+        min-width: 0 !important;
+        max-width: calc(100% - 60px) !important;
+        flex: 1 1 auto !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="panels_"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="chat_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="callContainer_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="membersWrap_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="peopleColumn_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="nav"] [class*="nowPlayingColumn_"] {
+        display: none !important;
+      }
+
+      /* ---- View: members (full-width member list & activity) ---- */
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] nav[aria-label="Servers sidebar"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="guilds_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="sidebar_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="sidebarList_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="chatContent_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="callContainer_"] {
+        display: none !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="membersWrap_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="members_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="members"] [class*="nowPlayingColumn_"] {
+        display: flex !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        flex: 1 1 100% !important;
+      }
+
+      /* ---- View: voice (full-width call stage with wrapped controls) ---- */
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="voice"] nav[aria-label="Servers sidebar"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="voice"] [class*="guilds_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="voice"] [class*="sidebar_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="voice"] [class*="sidebarList_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="voice"] [class*="membersWrap_"] {
+        display: none !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="callContainer_"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-width: 0 !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="bottomControls_"],
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="videoControls_"],
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="actionButtons_"],
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="controlSection_"] {
+        max-width: 100% !important;
+        flex-wrap: wrap !important;
+        gap: 6px !important;
+        justify-content: center !important;
+        box-sizing: border-box !important;
+      }
+
+      /* Keep toolbar & message composer comfortably within width without touching generic title_ selectors */
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="headerBar_"],
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="toolbar_"] {
+        min-width: 0 !important;
+        max-width: 100% !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="toolbar_"] {
+        flex-shrink: 1 !important;
+        overflow-x: auto !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="form_"],
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="channelTextArea_"] {
+        max-width: 100% !important;
+        min-width: 0 !important;
+        margin-left: 6px !important;
+        margin-right: 6px !important;
+        box-sizing: border-box !important;
+      }
+
+      /* ---- Two-pane User & Vencord Settings ---- */
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="standardSidebarView_"] {
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="settings-nav"] [class*="sidebarRegion_"] {
+        display: flex !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 1 1 100% !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="settings-nav"] [class*="contentRegion_"] {
+        display: none !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="settings-content"] [class*="sidebarRegion_"] {
+        display: none !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="settings-content"] [class*="contentRegion_"] {
+        display: flex !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 1 1 100% !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="contentColumn_"],
+      html.${MOBILE_CLASS}.${READY_CLASS} [class*="customColumn_"] {
+        max-width: 100% !important;
+        min-width: 0 !important;
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+        box-sizing: border-box !important;
+      }
+
+      /* Modals & popouts fit comfortably inside phone width */
+      html.${MOBILE_CLASS}.${READY_CLASS} [role="dialog"] {
+        max-width: 96% !important;
+        max-height: 92% !important;
+        overflow-y: auto !important;
+        box-sizing: border-box !important;
+      }
+
+      /* ---- Theme-ready compact 48px bottom navigation bar ---- */
+      #${NAV_BAR_ID} {
         display: none;
         position: fixed;
-        top: calc(env(safe-area-inset-top, 0px) + 6px);
-        left: 6px;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: var(--lb-bar-h);
         z-index: 2147483640;
-        width: 42px;
-        height: 42px;
+        background: var(--lb-bg);
+        border-top: 1px solid var(--lb-border);
+        align-items: center;
+        justify-content: space-around;
+        padding: 0 4px;
+        box-sizing: border-box;
+        font: 600 12px/1 sans-serif;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS} #${NAV_BAR_ID} {
+        display: flex;
+      }
+      #${NAV_BAR_ID} button {
+        flex: 1 1 0;
+        height: 40px;
+        margin: 0 2px;
         border: none;
-        border-radius: 12px;
-        background: rgba(43, 45, 49, 0.90);
-        color: #f2f3f5;
-        font-size: 20px;
-        line-height: 42px;
-        text-align: center;
-        padding: 0;
+        border-radius: 10px;
+        background: transparent;
+        color: var(--lb-muted);
+        font: 600 12px/1 sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
         cursor: pointer;
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
         -webkit-tap-highlight-color: transparent;
       }
-      html.${MOBILE_CLASS}.${READY_CLASS} #${BTN_ID} {
-        display: block;
+      #${NAV_BAR_ID} button[data-active="true"] {
+        color: var(--lb-text);
+        background: var(--lb-surface);
       }
-      html.${MOBILE_CLASS}.${READY_CLASS}.${NAV_OPEN_CLASS} #${BTN_ID} {
-        background: rgba(88, 101, 242, 0.94);
+      #${NAV_BAR_ID} button[data-call-active="true"] {
+        color: #23a55a;
+      }
+
+      #${SETTINGS_BACK_ID} {
+        display: none;
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        z-index: 2147483642;
+        border: none;
+        border-radius: 10px;
+        padding: 8px 12px;
+        background: var(--lb-accent);
+        color: #fff;
+        font: 600 13px/1 sans-serif;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="settings-content"] #${SETTINGS_BACK_ID} {
+        display: block;
       }
 
       #${BAR_ID} {
         position: fixed;
-        top: calc(env(safe-area-inset-top, 0px) + 12px);
+        top: 12px;
         left: 12px;
         right: 12px;
         z-index: 2147483647;
@@ -327,8 +408,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         gap: 8px;
         padding: 10px 12px;
         border-radius: 14px;
-        background: #2b2d31;
-        color: #f2f3f5;
+        background: var(--lb-surface);
+        color: var(--lb-text);
         font: 14px/1.3 sans-serif;
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
       }
@@ -338,7 +419,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         padding: 6px 10px;
         font-weight: 600;
         color: #fff;
-        background: #5865f2;
+        background: var(--lb-accent);
         cursor: pointer;
       }
       #${BAR_ID} button.secondary {
@@ -348,22 +429,69 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     (document.head || document.documentElement).appendChild(style);
   }
 
-  function ensureToggleButton() {
-    if (!document.body || document.getElementById(BTN_ID)) return;
-    const btn = document.createElement("button");
-    btn.id = BTN_ID;
-    btn.type = "button";
-    btn.setAttribute("aria-label", "Toggle servers and channels");
-    btn.textContent = "☰";
-    btn.addEventListener("click", (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const root = document.documentElement;
-      const open = root.classList.toggle(NAV_OPEN_CLASS);
-      btn.textContent = open ? "✕" : "☰";
-      logDebug(`nav toggle -> ${open ? "open" : "closed"}`);
-    }, true);
-    document.body.appendChild(btn);
+  function setView(view) {
+    currentView = view;
+    const root = document.documentElement;
+    if (root) root.setAttribute(VIEW_ATTR, view);
+    updateBottomBar();
+  }
+
+  function ensureBottomBar() {
+    if (!document.body || document.getElementById(NAV_BAR_ID)) return;
+    const bar = document.createElement("nav");
+    bar.id = NAV_BAR_ID;
+    bar.setAttribute("aria-label", "Discord Mobile Navigation");
+
+    const tabs = [
+      { id: "nav", label: "☰ Servers" },
+      { id: "chat", label: "💬 Chat" },
+      { id: "members", label: "👥 Members" },
+      { id: "voice", label: "🎧 Call" },
+    ];
+    for (const t of tabs) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.view = t.id;
+      btn.textContent = t.label;
+      btn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (currentView === t.id && t.id !== "chat") {
+          setView("chat");
+        } else {
+          setView(t.id);
+        }
+      }, true);
+      bar.appendChild(btn);
+    }
+    document.body.appendChild(bar);
+
+    if (!document.getElementById(SETTINGS_BACK_ID)) {
+      const backBtn = document.createElement("button");
+      backBtn.id = SETTINGS_BACK_ID;
+      backBtn.type = "button";
+      backBtn.textContent = "← Settings";
+      backBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setView("settings-nav");
+      }, true);
+      document.body.appendChild(backBtn);
+    }
+    updateBottomBar();
+  }
+
+  function updateBottomBar() {
+    const bar = document.getElementById(NAV_BAR_ID);
+    if (!bar) return;
+    const callActive = isVoiceCallActive();
+    for (const btn of bar.querySelectorAll("button[data-view]")) {
+      const id = btn.dataset.view;
+      btn.dataset.active = String(currentView === id);
+      if (id === "voice") {
+        btn.dataset.callActive = String(callActive);
+      }
+    }
   }
 
   function removeRecoveryBar() {
@@ -396,6 +524,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         `viewport=${window.innerWidth}x${window.innerHeight} screen=${screen.width}x${screen.height}`,
         `readyState=${document.readyState} appMountKids=${(document.getElementById("app-mount")?.children.length ?? -1)}`,
         `vencord=${typeof window.Vencord}`,
+        `view=${currentView}`,
         `---`,
         ...logs,
       ].join("\n");
@@ -431,27 +560,53 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     }
   }
 
-  let lastPathname = location.pathname;
+  // Expose clean Back hook for Android handleBack()
+  window.__lbDiscordHandleBack = () => {
+    if (!isMobileWidth()) return false;
+    if (currentView === "settings-content") { setView("settings-nav"); return true; }
+    if (currentView === "settings-nav") {
+      const closeBtn = document.querySelector('[class*="closeButton_"], [aria-label="Close"]');
+      if (closeBtn) closeBtn.click();
+      setView("chat");
+      return true;
+    }
+    if (currentView === "members" || currentView === "nav" || currentView === "voice") {
+      setView("chat");
+      return true;
+    }
+    return false;
+  };
 
-  function syncState(autoCloseOnRoute) {
+  function syncState(autoSwitchOnRoute) {
     try {
       const root = document.documentElement;
       if (!root) return;
       ensureViewportMeta();
       ensureStyles();
-      ensureToggleButton();
+      ensureBottomBar();
 
       const mobile = isMobileWidth();
       root.classList.toggle(MOBILE_CLASS, mobile);
-      const ready = isDiscordAppMounted();
-      root.classList.toggle(READY_CLASS, ready);
-      if (ready) {
-        removeRecoveryBar();
-        try { sessionStorage.setItem(RETRY_KEY, "0"); } catch (_) {}
+      if (!mobile) {
+        // Full native desktop UI on external displays / desktop mode
+        root.removeAttribute(VIEW_ATTR);
+        return;
       }
 
-      if (!mobile || !ready) {
-        if (!mobile) root.classList.remove(NAV_OPEN_CLASS);
+      const ready = isDiscordAppMounted();
+      root.classList.toggle(READY_CLASS, ready);
+      if (!ready) return;
+
+      removeRecoveryBar();
+      try { sessionStorage.setItem(RETRY_KEY, "0"); } catch (_) {}
+
+      const settingsOpen = isSettingsOpen();
+      if (settingsOpen && currentView !== "settings-nav" && currentView !== "settings-content") {
+        setView("settings-nav");
+        return;
+      }
+      if (!settingsOpen && (currentView === "settings-nav" || currentView === "settings-content")) {
+        setView("chat");
         return;
       }
 
@@ -460,18 +615,12 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         lastPathname = location.pathname;
         logDebug(`route -> ${lastPathname}`);
       }
-
-      if (autoCloseOnRoute || pathnameChanged) {
-        if (isChannelContentUrl()) {
-          root.classList.remove(NAV_OPEN_CLASS);
-        } else if (location.pathname === "/channels/@me" || location.pathname.startsWith("/channels/")) {
-          root.classList.add(NAV_OPEN_CLASS);
-        }
-      }
-
-      const btn = document.getElementById(BTN_ID);
-      if (btn) {
-        btn.textContent = root.classList.contains(NAV_OPEN_CLASS) ? "✕" : "☰";
+      if (autoSwitchOnRoute || pathnameChanged) {
+        if (isChannelContentUrl()) setView("chat");
+        else if (location.pathname === "/channels/@me" || location.pathname.startsWith("/channels/")) setView("nav");
+      } else {
+        root.setAttribute(VIEW_ATTR, currentView);
+        updateBottomBar();
       }
     } catch (err) {
       logDebug(`syncState error: ${err && err.message ? err.message : String(err)}`);
@@ -493,19 +642,29 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     logDebug(`history hook failed: ${err && err.message ? err.message : String(err)}`);
   }
 
+  // Click delegation: auto-switch channel -> chat, settings item -> settings-content
   document.addEventListener("click", (ev) => {
     try {
       if (!isMobileWidth()) return;
-      const root = document.documentElement;
-      if (!root.classList.contains(NAV_OPEN_CLASS)) return;
-      const target = ev.target && ev.target.closest ? ev.target.closest('a[href*="/channels/"]') : null;
-      if (target) {
-        const href = target.getAttribute("href") || "";
-        if (/^\/channels\/[^/]+\/[^/]+/.test(href)) {
-          root.classList.remove(NAV_OPEN_CLASS);
-          const btn = document.getElementById(BTN_ID);
-          if (btn) btn.textContent = "☰";
+      const target = ev.target;
+      if (!target || !target.closest) return;
+
+      if (currentView === "nav") {
+        const ch = target.closest('a[href*="/channels/"]');
+        if (ch && /^\/channels\/[^/]+\/[^/]+/.test(ch.getAttribute("href") || "")) {
+          setView("chat");
+          return;
         }
+      }
+      if (currentView === "settings-nav") {
+        const item = target.closest('[class*="sidebarRegion_"] [role="tab"], [class*="sidebarRegion_"] [class*="item_"]');
+        if (item) {
+          setTimeout(() => setView("settings-content"), 40);
+          return;
+        }
+      }
+      if (target.closest('[aria-label="User Settings"], [class*="closeButton_"]')) {
+        setTimeout(() => syncState(false), 120);
       }
     } catch (_) {}
   }, true);
@@ -527,7 +686,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
 })();
 JS
 
-echo "==> Adapting manifest.json for Ladybird MV3..."
+echo "==> Adapting manifest.json for Ladybird MV3 (Android RAM optimizations)..."
 python3 - "$WORK_DIR/manifest.json" "$WORK_DIR/modifyResponseHeaders.json" "$GECKO_ID" <<'PY'
 import json, sys, pathlib
 
@@ -537,13 +696,11 @@ gecko_id = sys.argv[3]
 
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
-# 1. Convert MV3 service_worker -> scripts (Ladybird rejects service_worker-only manifests).
-bg = manifest.get("background", {})
-if "service_worker" in bg and "scripts" not in bg:
-    sw = bg.pop("service_worker")
-    bg["scripts"] = [sw]
-    manifest["background"] = bg
-    print(f"    converted background.service_worker ({sw}) -> background.scripts")
+# 1. Remove background worker on Android (Vencord's service-worker.js is only 518B for desktop
+#    keyboard shortcuts, yet spawns an extra 20-40+ MB isolated WebContent process!).
+if "background" in manifest:
+    manifest.pop("background", None)
+    print("    dropped unused background worker (saves ~20-40+ MB isolated process)")
 
 # 2. Add stable Gecko/Ladybird extension identity.
 bss = manifest.setdefault("browser_specific_settings", {})
@@ -561,8 +718,14 @@ if rules_path.is_file():
             raise SystemExit(f"Rule id={rule.get('id')} omits resourceTypes (Ladybird requires explicit main_frame opt-in)")
     print(f"    verified {len(rules)} DNR modifyHeaders rule(s)")
 
-# 4. Register lightweight Discord desktop-to-mobile responsive layout adapter in MAIN world.
+# 4. Disable subframe injection (avoids parsing 760 KB Vencord.js inside every iframe!).
 content_scripts = manifest.setdefault("content_scripts", [])
+for cs in content_scripts:
+    if cs.get("all_frames") is True:
+        cs["all_frames"] = False
+print("    set all_frames=false on Vencord content_scripts")
+
+# 5. Register theme-ready Discord mobile layout adapter in MAIN world.
 adapter_entry = {
     "matches": ["*://*.discord.com/*"],
     "js": ["discord-mobile-adapter.js"],
