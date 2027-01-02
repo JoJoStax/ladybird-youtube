@@ -71,11 +71,19 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   const DOM_ATTR = "data-lb-dom";
   // Above 900px (external display / desktop mode / landscape tablet), render native full desktop Discord untouched.
   const MOBILE_MAX_WIDTH = 900;
+  const ADAPTER_BUILD = "dc14";
   const RETRY_KEY = "lb_dc_auto_reload_count";
+  const VIEW_STORAGE_KEY = "lb_dc_last_view";
   const MAX_AUTO_RELOADS = 2;
 
   let currentView = "nav"; // "nav" | "chat" | "settings-nav" | "settings-content"
-  let lastMainView = "nav";
+  try {
+    const saved = sessionStorage.getItem(VIEW_STORAGE_KEY);
+    if (saved === "chat" && /^\/channels\/[^/]+\/[^/]+/.test(location.pathname)) {
+      currentView = "chat";
+    }
+  } catch (_) {}
+  let lastMainView = currentView;
   let lastPathname = location.pathname;
   let lastPanelsEl = null;
   let panelsObserver = null;
@@ -172,7 +180,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       html.${MOBILE_CLASS}.${READY_CLASS} #app-mount {
         width: 100% !important;
         max-width: 100% !important;
-        overflow-x: hidden !important;
+        overflow-x: clip !important;
         -webkit-text-size-adjust: 100%;
       }
 
@@ -501,7 +509,10 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
 
       /* ---- View: chat (full-screen DM / Channel / Friends / Voice call) ---- */
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="guilds"],
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="channels"] {
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="channels"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] nav[aria-label="Servers sidebar"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="guilds_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="sidebarList_"] {
         display: none !important;
       }
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="sidebar"] {
@@ -513,6 +524,13 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         margin: 0 !important;
         border: none !important;
         overflow: visible !important;
+      }
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [class*="app_"] > [class*="layers_"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="base"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="track"],
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="page"] {
+        display: flex !important;
+        overflow-x: clip !important;
       }
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="base"],
       html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}="chat"] [data-lb-role="track"],
@@ -554,7 +572,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       }
       html.${MOBILE_CLASS}.${READY_CLASS} [class*="form_"],
       html.${MOBILE_CLASS}.${READY_CLASS} [class*="channelTextArea_"] {
-        max-width: 100% !important;
+        width: auto !important;
+        max-width: calc(100% - 12px) !important;
         min-width: 0 !important;
         margin-left: 6px !important;
         margin-right: 6px !important;
@@ -766,7 +785,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     if (channelsEl) channelsEl.setAttribute("data-lb-role", "channels");
     if (trackEl) trackEl.setAttribute("data-lb-role", "track");
     if (pageEl) pageEl.setAttribute("data-lb-role", "page");
-    if (baseEl) baseEl.setAttribute("data-lb-role", "base");
+    if (baseEl && baseEl !== trackEl) baseEl.setAttribute("data-lb-role", "base");
 
     const appMount = document.getElementById("app-mount");
     let anc = panelsEl.parentElement;
@@ -811,6 +830,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const leftBtn = document.createElement("button");
     leftBtn.type = "button";
     leftBtn.id = "lb-top-left";
+    leftBtn.tabIndex = -1;
+    leftBtn.addEventListener("mousedown", (ev) => ev.preventDefault(), true);
     leftBtn.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -896,18 +917,38 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     }
   }
 
-  function setView(view) {
+  function resetHorizontalScroll() {
+    try {
+      window.scrollTo(0, window.scrollY || 0);
+      const targets = [
+        document.documentElement,
+        document.body,
+        document.getElementById("app-mount"),
+        ...document.querySelectorAll('[class*="layers_"], [data-lb-role="base"], [data-lb-role="track"], [data-lb-role="page"]'),
+      ];
+      for (const el of targets) {
+        if (el && el.scrollLeft) el.scrollLeft = 0;
+      }
+    } catch (_) {}
+  }
+
+  function setView(view, reason) {
     if (view === "nav" || view === "chat") {
       lastMainView = view;
+      try { sessionStorage.setItem(VIEW_STORAGE_KEY, view); } catch (_) {}
     }
     if (view !== "chat") {
       showMembersInChat = false;
       document.documentElement.classList.remove("lb-dc-show-members");
     }
+    if (currentView !== view) {
+      logDebug(`setView ${currentView} -> ${view}${reason ? " (" + reason + ")" : ""}`);
+    }
     currentView = view;
     const root = document.documentElement;
     if (root) root.setAttribute(VIEW_ATTR, view);
     updateTopBar();
+    if (view === "chat") resetHorizontalScroll();
     if (lastPanelsEl) requestAnimationFrame(() => measurePanelsHeight(lastPanelsEl));
   }
 
@@ -957,7 +998,10 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   document.addEventListener("scroll", resetSwipe, { capture: true, passive: true });
   document.addEventListener("keydown", resetSwipe, { passive: true });
   document.addEventListener("input", resetSwipe, { passive: true });
-  document.addEventListener("focusin", resetSwipe, true);
+  document.addEventListener("focusin", () => {
+    resetSwipe();
+    if (currentView === "chat") setTimeout(resetHorizontalScroll, 0);
+  }, true);
   document.addEventListener("focusout", resetSwipe, true);
 
   document.addEventListener("touchmove", (ev) => {
@@ -965,21 +1009,16 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const t = ev.touches[0];
     const adx = Math.abs(t.clientX - swipeStartX);
     const ady = Math.abs(t.clientY - swipeStartY);
-    if (ady > 24 || ady > adx) {
-      resetSwipe();
-    }
+    if (ady > 24 || ady > adx) resetSwipe();
   }, { passive: true });
 
+  // Only allow swipe-left in nav -> chat; chat -> nav uses the top-left <- button so typing/scrolling NEVER drags back to nav.
   document.addEventListener("touchstart", (ev) => {
+    if (currentView !== "nav") { resetSwipe(); return; }
     if (!isMobileWidth() || !ev.touches || ev.touches.length !== 1) { resetSwipe(); return; }
-    if (isKeyboardLikelyOpen()) { resetSwipe(); return; }
-    if (isEditableEl(ev.target) || isEditableEl(document.activeElement)) { resetSwipe(); return; }
-    const sel = window.getSelection && window.getSelection();
-    if (sel && !sel.isCollapsed) { resetSwipe(); return; }
+    if (isKeyboardLikelyOpen() || isEditableEl(ev.target) || isEditableEl(document.activeElement)) { resetSwipe(); return; }
     if (isInsideHorizontalScroller(ev.target)) { resetSwipe(); return; }
     const t = ev.touches[0];
-    // For chat -> nav back-swipe, require starting near the left edge so mid-chat scrolling/typing never fires it
-    if (currentView === "chat" && t.clientX > 64) { resetSwipe(); return; }
     swipeStartX = t.clientX;
     swipeStartY = t.clientY;
     swipeStartTime = Date.now();
@@ -987,11 +1026,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   }, { passive: true });
 
   document.addEventListener("touchend", (ev) => {
-    if (!swipeActive || !ev.changedTouches || ev.changedTouches.length !== 1) {
-      resetSwipe();
-      return;
-    }
-    if (isKeyboardLikelyOpen() || isEditableEl(ev.target) || isEditableEl(document.activeElement)) {
+    if (!swipeActive || currentView !== "nav" || !ev.changedTouches || ev.changedTouches.length !== 1) {
       resetSwipe();
       return;
     }
@@ -1001,21 +1036,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     const dy = Math.abs(t.clientY - swipeStartY);
     resetSwipe();
     if (elapsed > 450) return;
-    if (Math.abs(dx) < 84 || Math.abs(dx) < dy * 2.0) return;
-
-    if (dx > 0) {
-      if (currentView === "settings-content") setView("settings-nav");
-      else if (currentView === "chat") {
-        if (showMembersInChat) {
-          showMembersInChat = false;
-          document.documentElement.classList.remove("lb-dc-show-members");
-          updateTopBar();
-        } else {
-          setView("nav");
-        }
-      }
-    } else if (dx < 0 && currentView === "nav") {
-      setView("chat");
+    if (dx <= -84 && Math.abs(dx) >= dy * 2.0 && isChannelContentUrl()) {
+      setView("chat", "nav-swipe");
     }
   }, { passive: true });
 
@@ -1049,7 +1071,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         `viewport=${window.innerWidth}x${window.innerHeight} screen=${screen.width}x${screen.height}`,
         `readyState=${document.readyState} appMountKids=${(document.getElementById("app-mount")?.children.length ?? -1)}`,
         `vencord=${typeof window.Vencord}`,
-        `view=${currentView} dom=${document.documentElement.getAttribute(DOM_ATTR)} panelsH=${lastPanelsHeight}`,
+        `build=${ADAPTER_BUILD} view=${currentView} dom=${document.documentElement.getAttribute(DOM_ATTR)} panelsH=${lastPanelsHeight}`,
         `---`,
         ...logs,
       ].join("\n");
@@ -1192,8 +1214,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       const target = ev.target;
       if (!target || !target.closest) return;
 
-      // 1. Guilds rail clicks (Discord Home button vs Server icons)
-      const inGuilds = target.closest('[data-lb-role="guilds"]');
+      // 1. Guilds rail clicks (only active while in nav view)
+      const inGuilds = currentView === "nav" ? target.closest('[data-lb-role="guilds"]') : null;
       if (inGuilds) {
         const isHomeBtn = !!target.closest('[data-list-item-id="guildsnav___home"], [data-list-id="guildsnav___home"], a[href="/channels/@me"], [aria-label="Direct Messages"]');
         suppressAutoChatUntil = Date.now() + 1200;
@@ -1236,12 +1258,12 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
     } catch (_) {}
   }, true);
 
-  window.addEventListener("resize", () => syncState(false), { passive: true });
+  window.addEventListener("resize", () => { syncState(false); if (currentView === "chat") resetHorizontalScroll(); }, { passive: true });
   window.addEventListener("orientationchange", () => syncState(false), { passive: true });
   window.addEventListener("popstate", () => syncState(true), { passive: true });
   window.addEventListener("hashchange", () => syncState(true), { passive: true });
 
-  logDebug(`init url=${location.href} vw=${window.innerWidth} view=${currentView}`);
+  logDebug(`init build=${ADAPTER_BUILD} url=${location.href} vw=${window.innerWidth} view=${currentView}`);
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => syncState(false), { once: true });
   } else {
@@ -1252,6 +1274,12 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   [9000, 16000].forEach((ms) => setTimeout(() => runWatchdog(ms / 1000), ms));
 })();
 JS
+
+if [[ -d "$WORK_DIR/vendor/monaco" ]]; then
+  rm -rf "$WORK_DIR/vendor/monaco"
+  echo "    stripped unused vendor/monaco/ (~4.88 MB unpacked saved)"
+fi
+rm -f "$WORK_DIR/service-worker.js"
 
 echo "==> Adapting manifest.json for Ladybird MV3 (Android RAM optimizations)..."
 python3 - "$WORK_DIR/manifest.json" "$WORK_DIR/modifyResponseHeaders.json" "$GECKO_ID" <<'PY'
@@ -1273,7 +1301,12 @@ if "background" in manifest:
 bss = manifest.setdefault("browser_specific_settings", {})
 gecko = bss.setdefault("gecko", {})
 gecko["id"] = gecko_id
-print(f"    set browser_specific_settings.gecko.id = {gecko_id}")
+base_ver = str(manifest.get("version", "1.0.0"))
+parts = base_ver.split(".")[:3]
+while len(parts) < 3:
+    parts.append("0")
+manifest["version"] = ".".join(parts) + ".14"
+print(f"    set browser_specific_settings.gecko.id = {gecko_id}, version = {manifest['version']}")
 
 # 3. Verify DNR CSP rules include explicit resourceTypes for main_frame.
 if rules_path.is_file():
