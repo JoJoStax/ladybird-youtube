@@ -295,12 +295,8 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
         z-index: 200 !important;
         pointer-events: auto !important;
       }
-      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}^="settings-"] [data-lb-role="panels"],
-      html.${MOBILE_CLASS}.${READY_CLASS}.lb-dc-typing [data-lb-role="panels"] {
+      html.${MOBILE_CLASS}.${READY_CLASS}[${VIEW_ATTR}^="settings-"] [data-lb-role="panels"] {
         display: none !important;
-      }
-      html.${MOBILE_CLASS}.${READY_CLASS}.lb-dc-typing [class*="app_"] > [class*="layers_"] {
-        bottom: 0 !important;
       }
       html.${MOBILE_CLASS}.${READY_CLASS} [data-lb-role="panels"] > * {
         width: 100% !important;
@@ -918,10 +914,18 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   // Real full-screen horizontal swipes like Discord Mobile (ignores horizontal scrollers)
   let swipeStartX = -1;
   let swipeStartY = -1;
+  let swipeStartTime = 0;
   let swipeActive = false;
+  let maxViewportHeight = window.innerHeight || 0;
+
+  function isKeyboardLikelyOpen() {
+    const h = window.innerHeight || 0;
+    if (h > maxViewportHeight) maxViewportHeight = h;
+    return maxViewportHeight > 0 && (maxViewportHeight - h) > 120;
+  }
 
   function isInsideHorizontalScroller(el) {
-    let cur = el;
+    let cur = el && el.nodeType === 3 ? el.parentElement : el;
     while (cur && cur !== document.body) {
       if (cur.scrollWidth > cur.clientWidth + 12) {
         try {
@@ -935,42 +939,50 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
   }
 
   function isEditableEl(el) {
-    return !!(el && el.closest && el.closest('input, textarea, [contenteditable=""], [contenteditable="true"], [role="textbox"], [data-slate-editor="true"], [class*="channelTextArea_"], [class*="editor_"]'));
+    if (!el) return false;
+    if (el.nodeType === 3) el = el.parentElement;
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    return !!(el.closest && el.closest('input, textarea, [contenteditable=""], [contenteditable="true"], [role="textbox"], [data-slate-editor="true"], [class*="channelTextArea_"], [class*="editor_"]'));
   }
 
   function resetSwipe() {
     swipeActive = false;
     swipeStartX = -1;
     swipeStartY = -1;
+    swipeStartTime = 0;
   }
 
   document.addEventListener("touchcancel", resetSwipe, { passive: true });
+  document.addEventListener("scroll", resetSwipe, { capture: true, passive: true });
   document.addEventListener("keydown", resetSwipe, { passive: true });
   document.addEventListener("input", resetSwipe, { passive: true });
-  document.addEventListener("focusin", (ev) => {
-    resetSwipe();
-    if (isEditableEl(ev.target)) {
-      document.documentElement.classList.add("lb-dc-typing");
+  document.addEventListener("focusin", resetSwipe, true);
+  document.addEventListener("focusout", resetSwipe, true);
+
+  document.addEventListener("touchmove", (ev) => {
+    if (!swipeActive || !ev.touches || ev.touches.length !== 1) return;
+    const t = ev.touches[0];
+    const adx = Math.abs(t.clientX - swipeStartX);
+    const ady = Math.abs(t.clientY - swipeStartY);
+    if (ady > 24 || ady > adx) {
+      resetSwipe();
     }
-  }, true);
-  document.addEventListener("focusout", () => {
-    resetSwipe();
-    setTimeout(() => {
-      if (!isEditableEl(document.activeElement)) {
-        document.documentElement.classList.remove("lb-dc-typing");
-      }
-    }, 120);
-  }, true);
+  }, { passive: true });
 
   document.addEventListener("touchstart", (ev) => {
     if (!isMobileWidth() || !ev.touches || ev.touches.length !== 1) { resetSwipe(); return; }
+    if (isKeyboardLikelyOpen()) { resetSwipe(); return; }
     if (isEditableEl(ev.target) || isEditableEl(document.activeElement)) { resetSwipe(); return; }
     const sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed) { resetSwipe(); return; }
     if (isInsideHorizontalScroller(ev.target)) { resetSwipe(); return; }
     const t = ev.touches[0];
+    // For chat -> nav back-swipe, require starting near the left edge so mid-chat scrolling/typing never fires it
+    if (currentView === "chat" && t.clientX > 64) { resetSwipe(); return; }
     swipeStartX = t.clientX;
     swipeStartY = t.clientY;
+    swipeStartTime = Date.now();
     swipeActive = true;
   }, { passive: true });
 
@@ -979,15 +991,17 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       resetSwipe();
       return;
     }
-    if (isEditableEl(ev.target) || isEditableEl(document.activeElement)) {
+    if (isKeyboardLikelyOpen() || isEditableEl(ev.target) || isEditableEl(document.activeElement)) {
       resetSwipe();
       return;
     }
+    const elapsed = Date.now() - swipeStartTime;
     const t = ev.changedTouches[0];
     const dx = t.clientX - swipeStartX;
     const dy = Math.abs(t.clientY - swipeStartY);
     resetSwipe();
-    if (Math.abs(dx) < 72 || Math.abs(dx) < dy * 1.6) return;
+    if (elapsed > 450) return;
+    if (Math.abs(dx) < 84 || Math.abs(dx) < dy * 2.0) return;
 
     if (dx > 0) {
       if (currentView === "settings-content") setView("settings-nav");
@@ -1101,7 +1115,11 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
       ensureStyles();
       ensureTopBar();
 
-      const mobile = isMobileWidth();
+      const vw = document.documentElement.clientWidth || window.innerWidth || 0;
+      if (vw <= 0) return;
+      const vh = window.innerHeight || 0;
+      if (vh > maxViewportHeight) maxViewportHeight = vh;
+      const mobile = vw <= MOBILE_MAX_WIDTH;
       root.classList.toggle(MOBILE_CLASS, mobile);
       if (!mobile) {
         root.classList.remove(READY_CLASS, "lb-dc-show-members");
@@ -1117,9 +1135,7 @@ cat > "$WORK_DIR/discord-mobile-adapter.js" <<'JS'
 
       const tagged = tagShellElements();
       if (!tagged) {
-        if (!root.classList.contains("lb-dc-typing")) {
-          root.classList.remove(READY_CLASS);
-        }
+        // Once mounted on mobile, don't strip READY_CLASS on transient re-renders (prevents flashing desktop left sidebar)
         return;
       }
       root.classList.add(READY_CLASS);
